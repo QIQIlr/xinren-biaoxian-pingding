@@ -477,6 +477,8 @@ dash.calc('days', {
       if (!r['星期']) r['星期'] = wdn[new Date(r['日期'] + 'T00:00:00Z').getUTCDay()];
       const p = P.get(r['姓名']) || {};
       const sl = NV.slot(p, r['日期']), win = sl.win, work = sl.work, lunch = win - work;
+      // 午休：全天班扣排班里的 1 小时；短班次如果实际连着做了 6.5 小时以上，也说明跨过了午休
+      const rest = (x) => (x > 5 ? lunch || (x > 6.5 ? 1 : 0) : 0);
       const on = r['在岗时长'] === '' || r['在岗时长'] == null ? null : +r['在岗时长'];
       const a = A.get(r['姓名'] + '|' + r['日期']);
       const paid = a && a['实工时'] !== '' && a['实工时'] != null ? +a['实工时'] : null;
@@ -487,11 +489,11 @@ dash.calc('days', {
       else if (on < 2) { flags.push('系统作业不足 2 小时，不计完成率'); h = null; }
       else if (paid != null) {
         if (on < paid - 1.5) flags.push('系统作业时长比打卡工时少 ' + (paid - on).toFixed(1) + ' 小时');
-        else if (on > paid + 1 + (paid > 5 ? 1 : 0)) { h = Math.max(paid, Math.min(work, on - (on > 5 ? lunch : 0))); flags.push('系统作业时长比打卡工时多 ' + (on - paid).toFixed(1) + ' 小时，可能是补卡，按实际作业时长算'); }
+        else if (on > paid + 1 + (paid > 5 ? 1 : 0)) { h = Math.max(paid, Math.min(work, on - rest(on))); flags.push('系统作业时长比打卡工时多 ' + (on - paid).toFixed(1) + ' 小时，可能是补卡，按实际作业时长算'); }
       } else {
         if (String(r['日期']) <= attEnd && String(r['日期']) >= attStart) flags.push(a ? '漏打卡' : '没有打卡记录，按系统作业记录算出勤');
-        if (on < win - 1) { h = Math.max(0.5, on - (on > 5 ? lunch : 0)); flags.push('在岗比排班短 ' + (win - on).toFixed(1) + ' 小时'); }
-        else if (on > win + 0.75) { h = on - (on > 5 ? lunch : 0); flags.push('在岗比排班长 ' + (on - win).toFixed(1) + ' 小时'); }
+        if (on < win - 1) { h = Math.max(0.5, on - rest(on)); flags.push('在岗比排班短 ' + (win - on).toFixed(1) + ' 小时'); }
+        else if (on > win + 0.75) { h = on - rest(on); flags.push('在岗比排班长 ' + (on - win).toFixed(1) + ' 小时'); }
       }
       // 标准按排班算：迟到、早退不降标准；不到排班 65% 的算半天，按实际工时折算；加班按实际工时往上折算
       if (h != null && h <= work && h >= work * 0.65) h = work;
