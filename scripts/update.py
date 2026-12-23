@@ -246,23 +246,24 @@ def on_sync():
     kind, p = payload()
     if kind != 'feishu-sync':
         sys.exit('不认识的事件')
-    count = lambda k: int(flat(p.get(k)) or 0) if re.fullmatch(r'\d*(\.0+)?', flat(p.get(k))) else -1
-    n, m = int(count('n')), int(count('m')) if 'm' in p else int(count('n'))
+    count = lambda k: int(float(flat(p.get(k)))) if re.fullmatch(r'\d+(\.0+)?', flat(p.get(k))) else -1
+    m = count('m')
     full = [x.strip(' ,，、;；\r\n\t') for x in re.split(r'(?=rid=)', flat(p.get('full')))]
     full = [x for x in full if x]
-    index = parse_index(flat(p.get('index')))
+    index, mark = parse_index(flat(p.get('index'))), parse_index(flat(p.get('mark')))
     # 条数对不上，说明飞书这次没有送完整，整个不用。
-    # 核对码的条数必须完全一致；全文里没填姓名的空行不算数，可以比总数少（少掉的会在下面和核对码比出来）
-    if len(full) > n or n < 0 or len(index) != m:
-        sys.exit('飞书这次送来的核对数据不完整（应有 %d、%d 条，收到 %d、%d 条）' % (n, m, len(full), len(index)))
+    # full、mark：最近两天的全文和核对码，必须一一对应；index：最近 7 天的核对码，条数必须等于飞书报的 m
+    if len(full) != len(mark) or len(index) != m:
+        sys.exit('飞书这次送来的核对数据不完整（应有 %d、%d 条，收到 %d、%d 条）' % (len(mark), m, len(full), len(index)))
     got = {}
     for q in full:
         rid, rec = decode(q)
         if rid in got or rec is None:
             sys.exit('飞书送来的核对数据里有重复或空白的记录')
-        if rid in index and index[rid]['长度'] != len(q):
+        if rid not in mark or mark[rid]['长度'] != len(q):
             sys.exit('飞书送来的核对数据被截断了')
         got[rid] = rec
+    index.update(mark)
     order = read_json(ORDER, {})
     old = {fn[:-5]: read_json(os.path.join(FEISHU, fn), {}) for fn in (os.listdir(FEISHU) if os.path.isdir(FEISHU) else []) if fn.endswith('.json')}
     bare = lambda r: {k: v for k, v in r.items() if k != '长度'}
@@ -297,6 +298,8 @@ def on_sync():
     save_order(order, ['eval:' + r for r in list(save) + drop])
     stamp(最近核对=t.isoformat(timespec='seconds'), 待删=sorted(set(gone) - set(drop)))
     who = lambda xs: '、'.join(sorted(xs)[:10]) + (' 等 %d 条' % len(xs) if len(xs) > 10 else '')
+    size = len(json.dumps(p).encode())
+    problem('sync-size', '飞书每次核对送来的内容已经有 %d KB，快到 GitHub 的上限 64 KB，人再多就要改成分批送' % (size // 1024) if size > 48 * 1024 else None)
     problem('sync')
     problem('sync-late')
     problem('event')

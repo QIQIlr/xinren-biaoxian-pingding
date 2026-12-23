@@ -14,7 +14,7 @@ TOKEN = os.environ.get('GH_TOKEN', '')
 TRIES = 60
 TITLE = {
     'event': '有一条评定没有写进看板', 'click': '「已留用 / 已优化 / 派遣会社」没有保存成功', 'sync': '飞书每天的核对没有通过',
-    'sync-late': '飞书没有按时送来核对数据', 'sync-lost': '有旧评定和飞书对不上', 'sync-gone': '有评定在飞书里找不到了',
+    'sync-late': '飞书没有按时送来核对数据', 'sync-lost': '有旧评定和飞书对不上', 'sync-gone': '有评定在飞书里找不到了', 'sync-size': '飞书核对的内容快到上限',
     'wms': 'WMS 对账没有成功', 'wms-old': 'WMS 看板自己没有更新', 'wms-kind': 'WMS 出现新的作业类型', 'wms-lack': 'WMS 有记录不见了',
     'cert-soon': 'WMS 证书快到期', 'key-soon': 'GitHub 密钥快到期', 'build': '网页生成或检查没有通过', 'pages': '网页没有发布成功',
 }
