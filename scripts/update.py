@@ -89,7 +89,8 @@ def on_event():
     if kind == 'set-status':
         return set_status(flat(p.get('name')), flat(p.get('status')), to_date(p.get('date')))
     if kind == 'set-company':
-        return set_company(flat(p.get('name')), flat(p.get('company')))
+        items = p.get('list') if isinstance(p.get('list'), list) else [p]
+        return set_companies([(flat(x.get('name')), flat(x.get('company'))) for x in items[:200] if isinstance(x, dict)])
     rid = flat(p.get('rid'))
     if not re.fullmatch(r'[A-Za-z0-9_-]{3,64}', rid):
         sys.exit('这条推送没有正确的记录编号，已忽略')
@@ -147,13 +148,19 @@ def set_status(name, status, date):
     print('已更新状态')
 
 
-def set_company(name, company):
-    if company not in COMPANY:
-        sys.exit('派遣会社不在列表里，已忽略')
-    rows, row = person(name)
-    row['派遣会社'] = company
-    write(os.path.join(DATA, 'people.csv'), dump_csv(rows, list(rows[0])))
-    print('已更新派遣会社')
+def set_companies(items):
+    good = 0
+    for name, company in items:
+        if company not in COMPANY:
+            print('有一条的派遣会社不在列表里，已跳过')
+            continue
+        rows, row = person(name)
+        row['派遣会社'] = company
+        write(os.path.join(DATA, 'people.csv'), dump_csv(rows, list(rows[0])))
+        good += 1
+    if not good:
+        sys.exit('没有可以更新的派遣会社')
+    print('已更新派遣会社', good, '人')
 
 
 # ---------------------------------------------------------------- 合并
