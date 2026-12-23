@@ -1,4 +1,5 @@
 (function(){
+  const STATUS = __STATUS__;
   const RAW = __RAW__;
   // 标准 CSV 解析：支持引号、引号里的逗号、换行和 "" 转义
   const parse = (t) => {
@@ -44,12 +45,18 @@
   const pending = () => { try { return JSON.parse(get(PEND) || '{}') || {}; } catch (e) { return {}; } };
   const pendCo = () => { try { return JSON.parse(get(PENDCO) || '{}') || {}; } catch (e) { return {}; } };
   const basePeople = src.people.data;
-  // 刚点完、服务器还没更新好的这几分钟，先在本机按新状态显示；10 分钟后以服务器为准
+  // 刚点完、服务器还没更新好的这几分钟，先在本机按新状态显示。过了 10 分钟会重新打开一次最新网页核对：
+  // 还是没变，说明没有保存成功，在页面顶部用红字提醒，不会悄悄变回去
+  const FAIL = 'nv-failed', LOADED = Date.now(), fails = () => { try { return JSON.parse(get(FAIL) || '{}') || {}; } catch (e) { return {}; } };
+  const late = (x) => Date.now() - x.at > 6e5, sure = (x) => LOADED - x.at > 6e5;
+  const failed = (n, what) => { const f = fails(); f[n] = what; put(FAIL, JSON.stringify(f)); };
   const overlay = () => {
-    const p = pending(), now = Date.now(); let changed = false;
+    const p = pending(); let changed = false;
     for (const n in p) {
       const b = basePeople.find((x) => x['姓名'] === n);
-      if (now - p[n].at > 6e5 || ((b && b['状态']) || '') === p[n].status) { delete p[n]; changed = true; }
+      const same = ((b && b['状态']) || '') === p[n].status;
+      if (!same && sure(p[n])) failed(n, p[n].status ? '移到「' + p[n].status + '」' : '移回名单');
+      if (same || sure(p[n])) { delete p[n]; changed = true; }
     }
     if (changed) put(PEND, Object.keys(p).length ? JSON.stringify(p) : null);
     const seen = new Set();
@@ -58,7 +65,9 @@
     const c = pendCo(); let cc = false;
     for (const n in c) {
       const b = basePeople.find((x) => x['姓名'] === n);
-      if (now - c[n].at > 6e5 || (b && b['派遣会社'] === c[n].co)) { delete c[n]; cc = true; continue; }
+      const same = !!b && b['派遣会社'] === c[n].co;
+      if (!same && sure(c[n])) failed(n, '派遣会社改成' + c[n].co);
+      if (same || sure(c[n])) { delete c[n]; cc = true; continue; }
       const k = rows.findIndex((x) => x['姓名'] === n);
       if (k >= 0) rows[k] = Object.assign({}, rows[k], { 派遣会社: c[n].co }); else rows.push({ 姓名: n, 派遣会社: c[n].co });
     }
@@ -215,9 +224,67 @@
     if (!coShow || (t && t.closest && t.closest('input,select,textarea:not(.nv-paste)'))) return;
     e.preventDefault(); coShow(e.clipboardData.getData('text/plain'));
   });
-  after = coPanel;
+  // ===== 页面自检：定时看服务器上的最新状态。有新数据自动换成新的；哪个环节停了，顶部会写出来 =====
+  let live = STATUS, lastTry = 0;
+  const HOUR = 36e5, ago = (t) => (t ? (Date.now() - Date.parse(t)) / HOUR : null);
+  const when = (t) => { const d = new Date(Date.parse(t) + 9 * HOUR).toISOString(); return +d.slice(5, 7) + ' 月 ' + +d.slice(8, 10) + ' 日 ' + d.slice(11, 16); };
+  // 会让数据变旧或不全的问题，领导也需要知道；快到期之类的提醒只给管理的人看
+  const HARD = /^(event|sync|sync-late|sync-lost|wms|wms-old|build|pages)$/;
+  const troubles = (all) => {
+    const out = (live['问题'] || []).filter((x) => all || HARD.test(x.k)).map((x) => x.t), h = ago(live['最近对账']), k = ago(live['最近核对']), has = (q) => (live['问题'] || []).some((x) => x.k.startsWith(q));
+    if (h != null && h > 26 && !has('wms')) out.push('自动更新已经 ' + Math.floor(h) + ' 小时没有运行，作业量停在 ' + when(live['最近对账']));
+    if (k != null && k > 26 && !has('sync')) out.push('飞书已经 ' + Math.floor(k) + ' 小时没有送来核对数据，评定可能不全');
+    const f = all ? fails() : {}; for (const n in f) out.push('把' + n + f[n] + '没有保存成功，请再点一次');
+    return out;
+  };
+  const banner = () => {
+    const host = document.querySelector('.nv'); if (!host) return;
+    let el = document.getElementById('nv-alert'); const list = troubles(!!get(K));
+    const base = [live['最近对账'], live['最近核对']].filter(Boolean).sort()[0];
+    // 领导看到的只说明数据截至什么时候，具体原因只给管理的人看
+    const key = get(K) ? list.join('|') : list.length ? 'stale' + base : '';
+    if (el && el.dataset.key === key) return;
+    if (el) el.remove();
+    if (!key) return;
+    el = mk('section', null, 'nv-panel nv-alert'); el.id = 'nv-alert'; el.dataset.key = key; el.setAttribute('role', 'alert');
+    if (get(K)) {
+      el.append(mk('h3', '有 ' + list.length + ' 处需要处理', 'nv-h'));
+      const ul = mk('ul'); list.forEach((t) => ul.append(mk('li', t))); el.append(ul);
+      if (Object.keys(fails()).length) { const a = mk('div', null, 'nv-acts'); a.style.justifyContent = 'flex-start'; a.append(btn('知道了', () => { put(FAIL, null); banner(); })); el.append(a); }
+    } else { el.className = 'nv-panel nv-alert soft'; el.append(mk('p', '部分数据可能不是最新' + (base ? '，以下内容截至 ' + when(base) : '') + '。')); }
+    host.insertBefore(el, host.children[1] || null);
+  };
+  const busy = () => { const t = document.activeElement; return !!document.querySelector('.nv-act.go') || (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && t.value && !t.dataset.draw); };
+  const KEEP = 'nv-keep', sget = (k) => { try { return sessionStorage.getItem(k); } catch (e) { return null; } }, sput = (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* 忽略 */ } };
+  // 换成最新网页：记住正在看的人、筛选和滚动位置；同一个版本只换一次，不会来回刷新
+  const renew = (mark) => {
+    if (sget('nv-renewed') === mark || busy()) return;
+    sput('nv-renewed', mark); if (sget('nv-renewed') !== mark) return;
+    sput(KEEP, JSON.stringify({ p: P, y: window.scrollY }));
+    location.replace(location.pathname + '?v=' + encodeURIComponent(mark) + location.hash);
+  };
+  const restore = () => {
+    let k = null; try { k = JSON.parse(sget(KEEP) || 'null'); } catch (e) { /* 忽略 */ }
+    sput(KEEP, null);
+    if (k && k.p) { window.dash.setParams(k.p); window.scrollTo(0, k.y || 0); }
+  };
+  const look = async () => {
+    const wait = Object.values(pending()).concat(Object.values(pendCo())).filter(late);
+    if (wait.length) renew('c' + Math.max(...wait.map((x) => x.at)));
+    if (Date.now() - lastTry < 24e4 || !/^http/.test(location.protocol)) return banner();
+    lastTry = Date.now();
+    try {
+      const r = await fetch('status.json?t=' + Date.now(), { cache: 'no-store' });
+      if (r.ok) { const s = await r.json(); if (s && s['更新'] && s['更新'] >= live['更新']) live = s; }
+    } catch (e) { /* 断网时用手上这一份判断 */ }
+    banner();
+    if (live['版本'] && live['版本'] !== STATUS['版本'] && live['更新'] > STATUS['更新']) renew(live['版本']);
+  };
+  after = () => { coPanel(); banner(); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
+  window.addEventListener('online', () => { lastTry = 0; look(); });
   window.addEventListener('hashchange', adminPanel);
-  document.addEventListener('DOMContentLoaded', adminPanel);
+  document.addEventListener('DOMContentLoaded', () => { adminPanel(); restore(); look(); setInterval(look, 6e4); });
   window.__runDraws = run;
   let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(run, 150); });
 })();

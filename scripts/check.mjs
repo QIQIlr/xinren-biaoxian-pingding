@@ -1,36 +1,50 @@
-// 用网页里同一套计算，检查生成的 index.html 能不能正常算出结果；
-// 加 --notify 时，把新出现的异常发到飞书（同一条只发一次）。
+// 用网页里同一套计算，检查生成的 index.html 能不能正常算出结果；再用另一套独立的写法把关键结果重算一遍，两边必须一样。
+// 有任何一处不对就报错退出，这一版网页不会发布。环境变量 QA=文件：把需要人看一下的数据提示写到这个文件。
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const html = fs.readFileSync(process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : path.join(ROOT, 'index.html'), 'utf8');
-const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-const el = () => ({ addEventListener() {}, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null });
-const ctx = { console, setTimeout, clearTimeout, URL, location: { hash: '' }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, document: el(), addEventListener() {}, d3: { sum: (a, f) => a.reduce((s, x, i) => s + (+f(x, i) || 0), 0), max: (a, f) => Math.max(...a.map(f)) } };
-ctx.window = ctx; vm.createContext(ctx);
-vm.runInContext(scripts[0], ctx); vm.runInContext(scripts[1], ctx);
-const get = (id) => { const r = ctx.dash.data(id); if (r.status !== 'ok') throw new Error(id + ' 计算出错：' + r.message); return r.data; };
-const cards = get('cards').filter((c) => c['最新月']), qa = get('qa');
-if (cards.length < 5) throw new Error('名单人数不对，停止更新');
-new vm.Script(scripts[2]);
-if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, JSON.stringify({ cards, qa }, null, 1));
-console.log('检查通过：' + cards.length + ' 人，' + qa.length + ' 条提示');
+const load = (html) => {
+  const scripts = [...html.matchAll(/<script(?: id="d3")?>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  if (!/\bd3\s*=/.test(scripts[0].slice(0, 2000))) scripts.unshift('');
+  const el = () => ({ addEventListener() {}, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null });
+  const ctx = { console: { log() {}, error: (...a) => { throw new Error(a.map(String).join(' ')); } }, setTimeout() {}, clearTimeout() {}, setInterval() {}, URL, location: { hash: '', search: '' }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} }, document: el(), addEventListener() {}, d3: { sum: (a, f) => a.reduce((s, x, i) => s + (+f(x, i) || 0), 0), max: (a, f) => Math.max(...a.map(f)) } };
+  ctx.window = ctx; vm.createContext(ctx);
+  scripts.slice(0, 3).forEach((s) => vm.runInContext(s, ctx));
+  scripts.slice(3).forEach((s) => new vm.Script(s));
+  const get = (id) => { const r = ctx.dash.data(id); if (r.status !== 'ok') throw new Error(id + ' 计算出错：' + r.message); return r.data; };
+  return { get, d3: vm.runInContext('d3', ctx) };
+};
+const fail = (t) => { throw new Error(t); };
+const file = process.argv[2] || path.join(ROOT, 'index.html');
+const now = load(fs.readFileSync(file, 'utf8'));
+for (const k of ['max', 'sum', 'select', 'scaleBand', 'scaleLinear']) if (typeof now.d3[k] !== 'function') fail('画图用的程序不完整');
+const get = now.get, all = get('cards'), cards = all.filter((c) => c['最新月']), qa = get('qa'), days = get('days'), evals = get('evals'), people = get('people'), daily = get('daily');
+if (cards.length < 5) fail('名单人数不对');
 
-if (process.argv.includes('--notify') && process.env.FEISHU_WEBHOOK) {
-  const f = path.join(ROOT, 'data', 'notified.json');
-  const old = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : [];
-  // 按「标题 + 每个人」拆开记，已经提醒过的人不会因为名单变化又提醒一次
-  const items = qa.filter((q) => q['提醒']).flatMap((q) => { const i = q['内容'].indexOf('：'), h = q['内容'].slice(0, i), t = h.replace(/（[^）]*）/g, ''); return q['内容'].slice(i + 1).split('、').map((x) => ({ h, x, k: t + '|' + x })); });
-  const fresh = items.filter((x) => !old.includes(x.k));
-  if (fresh.length) {
-    const g = new Map(); fresh.forEach((x) => g.set(x.h, [...(g.get(x.h) || []), x.x]));
-    const text = '【新人表现评定】发现 ' + fresh.length + ' 处需要看一下：\n' + [...g].map(([h, xs]) => '\n■ ' + h + '\n' + xs.map((x) => '・' + x).join('\n')).join('\n');
-    const r = await fetch(process.env.FEISHU_WEBHOOK, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ msg_type: 'text', content: { text } }) });
-    const b = await r.json().catch(() => ({}));
-    if (!r.ok || (b.code && b.code !== 0)) throw new Error('飞书提醒没有发出去：' + r.status + ' ' + (b.msg || ''));
-    console.log('已提醒 ' + fresh.length + ' 条');
-  }
-  const now = new Set(items.map((x) => x.k));
-  fs.writeFileSync(f, JSON.stringify([...now].sort(), null, 1) + '\n');
+// ---- 独立重算一：每个人的标签 = 日期最新的一次综合评定 ----
+const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), P = new Map(people.map((p) => [p['姓名'], p]));
+const label = new Map();
+for (const e of evals) { const n = e['姓名'], d = e['评定日期'], v = e['综合评定']; if (!v || d > today || d > ((P.get(n) || {})['状态日期'] || '9999')) continue; const o = label.get(n); if (!o || d >= o.d) label.set(n, { d, v }); }
+for (const c of cards) { const want = (label.get(c['姓名']) || { v: '未评定' }).v; if (!c['去向'] && c['综合评定'] !== want) fail('标签和最新评定不一致：' + c['姓名'] + '（看板 ' + c['综合评定'] + '，应为 ' + want + '）'); }
+// ---- 独立重算二：有 WMS 记录的日子，看板上的作业量必须就是 WMS 的数 ----
+const W = new Map(daily.map((r) => [r['姓名'] + '|' + r['日期'], r]));
+for (const r of days) { const w = W.get(r['姓名'] + '|' + r['日期']); if (w) { for (const k of ['拣货包裹', '增值任务', '上架件数']) if (+r[k] !== +(w[k] || 0)) fail('作业量和 WMS 不一致：' + r['姓名'] + ' ' + r['日期']); } else if (r['来源'] !== '组长填写') fail('作业量没有来源：' + r['姓名'] + ' ' + r['日期']); }
+// ---- 独立重算三：完成率必须是正常的数字 ----
+for (const r of days) if (r['达成率'] != null && !(r['达成率'] >= 0 && r['达成率'] < 100000)) fail('完成率算不出来：' + r['姓名'] + ' ' + r['日期']);
+const dup = new Set(); for (const c of all) { const k = c['姓名'] + '|' + c['月键']; if (dup.has(k)) fail('同一个人出现了两张卡片：' + c['姓名']); dup.add(k); }
+
+// ---- 和上一版比：一次更新最多动一两条，突然少了很多说明数据丢了 ----
+let prev = null;
+try { prev = load(execFileSync('git', ['show', 'HEAD:index.html'], { cwd: ROOT, maxBuffer: 1 << 28 }).toString()).get; prev('cards'); } catch (e) { prev = null; }
+if (prev && !process.env.NO_COMPARE) {
+  const cnt = (g, id) => g(id).length, lost = (id) => cnt(prev, id) - cnt(get, id);
+  if (lost('people') > 0) fail('人员表少了 ' + lost('people') + ' 人');
+  if (lost('evals') > 3) fail('评定突然少了 ' + lost('evals') + ' 条');
+  if (lost('daily') > 3) fail('作业记录突然少了 ' + lost('daily') + ' 条');
+  if (lost('att') > 0) fail('考勤记录少了 ' + lost('att') + ' 条');
 }
+if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, JSON.stringify({ cards, qa }, null, 1));
+if (process.env.QA) fs.writeFileSync(process.env.QA, JSON.stringify(qa.filter((q) => q['提醒']).map((q) => q['内容'])));
+console.log('检查通过：' + cards.length + ' 人，' + evals.length + ' 条评定，' + qa.length + ' 条提示');

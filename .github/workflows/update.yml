@@ -1,22 +1,31 @@
 name: 看板自动更新
 on:
   repository_dispatch:
-    types: [eval-upsert, eval-delete, set-status, set-company]
+    types: [eval-upsert, eval-delete, set-status, set-company, feishu-sync]
   schedule:
     - cron: "15 13 * * *"   # 每天 22:15（日本时间）
     - cron: "30 0 * * *"    # 每天 09:30（日本时间）
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: WMS 数据突然变少而被拦下时，确认 WMS 没错就勾选，按 WMS 更新
+        type: boolean
+        default: false
 permissions:
   contents: write
+  issues: write
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - env:
-          MODE: ${{ github.event_name == 'repository_dispatch' && 'event' || 'wms' }}
+          MODE: ${{ github.event_name != 'repository_dispatch' && 'wms' || github.event.action == 'feishu-sync' && 'sync' || 'event' }}
+          EVENT_ACTION: ${{ github.event.action }}
+          ACCEPT: ${{ inputs.accept }}
           WMS_URL: ${{ secrets.WMS_URL }}
           WMS_CERT: ${{ secrets.WMS_CERT }}
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
-        run: bash scripts/run.sh "$MODE"
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u scripts/run.py "$MODE"

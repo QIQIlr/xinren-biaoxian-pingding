@@ -77,6 +77,12 @@
 .nv-acts{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--s2);font-size:var(--t-cap);line-height:1.5}
 .nv-act{all:unset;box-sizing:border-box;min-height:36px;display:inline-flex;align-items:center;padding:6px 14px;border-radius:999px;border:1px solid var(--line);font-size:var(--t-cap);line-height:1.4;transition:background-color 150ms ease,border-color 150ms ease,transform 160ms var(--ease-out)}
 .nv-cofill{margin-bottom:var(--s4)}
+.nv-panel.nv-alert{border-color:var(--bad);border-left-width:4px}
+.nv-alert .nv-h{color:var(--bad)}
+.nv-alert ul{margin:var(--s2) 0 0;padding-left:1.2em}
+.nv-alert li{margin:var(--s1) 0;overflow-wrap:anywhere}
+.nv-alert p{margin:0}
+.nv-panel.nv-alert.soft{border-color:var(--warn);padding-block:var(--s3)}
 .nv-coin{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-top:var(--s3)}
 .nv-paste{font:inherit;flex:1 1 280px;min-width:0;min-height:44px;padding:10px 12px;border:1px dashed var(--muted);border-radius:var(--r-md,10px);background:var(--bg);color:var(--fg);resize:none;overflow:hidden}
 .nv-paste:focus{outline:2px solid var(--fg);outline-offset:1px}
@@ -408,7 +414,7 @@ dash.calc('qa', {
     const huge = active.flatMap((c) => (c['高异常'] || []).map((d) => c['姓名'] + ' ' + d));
     if (huge.length) push('需处理', '有一天的完成率超过 300%，可能是数字录错了（多打了一位？）：' + huge.join('、'));
     const inW = new Set(daily.map((r) => nm(r['姓名']))), inA = new Set(att.map((r) => nm(r['姓名'])));
-    const onlyEv = active.filter((c) => !inW.has(c['姓名']) && !inA.has(c['姓名'])).map((c) => c['姓名']);
+    const onlyEv = active.filter((c) => !inW.has(c['姓名']) && !inA.has(c['姓名']) && ['增值', '拣货'].includes(NV.grp(c['当前组']))).map((c) => c['姓名']);
     if (onlyEv.length) push('提示', 'WMS 和考勤里都还查不到、只出现在组长评定里（新人或名字写法不同，请核对）：' + onlyEv.join('、'));
     // ---- 自动对账：组长填的效率指标 vs WMS（只看最近 14 天、WMS 已更新到的日子；当天还没结束的不比） ----
     const D2 = new Map(daily.map((r) => [nm(r['姓名']) + '|' + r['日期'], r]));

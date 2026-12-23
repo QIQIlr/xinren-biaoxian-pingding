@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""看板数据更新程序。
+"""看板数据更新程序（由 run.py 调用）。
   update.py event   读取 GitHub 收到的事件（飞书推送的评定、网页上点的已留用/已优化），写进 data/
+  update.py sync    飞书每天送来的全量核对：漏收的补上，对不上的提醒
   update.py wms     从 WMS 看板读取名单里每个人的作业量，写进 data/wms.csv
   update.py build   合并 data/ 里的数据，重新生成 index.html
+原则：先全部检查完再写文件。有一处不对就整个停下（退出码 1），原来的数据一个字都不动。
 只用标准库。事件内容一律当作数据处理，不会拼进命令里执行。
 """
-import csv, datetime, hashlib, http.client, io, json, os, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
+import csv, datetime, hashlib, http.client, io, json, os, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, 'data')
@@ -14,6 +16,10 @@ JST = datetime.timezone(datetime.timedelta(hours=9))
 EVAL_F = ['评定日期', '姓名', '组别', '综合评定', '组长评语', '效率指标', '班次', '工作时间段', '来源']
 DAILY_F = ['姓名', '日期', '星期', '主要作业', '拣货包裹', '拣货任务', '增值包裹', '增值任务', '上架件数', '在岗时长', '区域']
 DONE = ('已留用', '已优化')
+VERDICT = ('', '不达标', '继续观察', '表现良好')
+STATUS = os.path.join(ROOT, 'status.json')
+ORDER = os.path.join(DATA, 'order.json')
+KEY_EXPIRES = '2027-12-24'          # 飞书和看板用的 GitHub 密钥到期日，提前 30 天提醒
 COMPANY = ('バリューアップ', '株式会社ムーセン', '金谷国际商事株式会社', 'Neware', '长城株式会社', '宏達株式会社', '众腾', 'ARVAS', '神田通商', 'さくらんぼ', '株式会社楽一番')
 
 
@@ -34,9 +40,67 @@ def dump_csv(rows, fields):
 
 
 def write(path, text):
+    """先写临时文件再替换，不会留下写了一半的文件。"""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w', encoding='utf-8', newline='') as f:
+    with open(path + '.tmp', 'w', encoding='utf-8', newline='') as f:
         f.write(text)
+    os.replace(path + '.tmp', path)
+
+
+def read_json(path, default):
+    if not os.path.exists(path):
+        return default
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def dump(obj):
+    return json.dumps(obj, ensure_ascii=False, indent=1) + '\n'
+
+
+def now():
+    return datetime.datetime.now(JST)
+
+
+# ---------------------------------------------------------------- 运行状态与问题记录（status.json，网页和飞书都读它）
+def status():
+    return read_json(STATUS, {})
+
+
+def stamp(**kv):
+    s = status()
+    s.update(kv)
+    write(STATUS, dump(s))
+
+
+def problem(key, text=None):
+    """记下一个问题；text 为空表示这个问题已经好了。"""
+    s = status()
+    ps = [x for x in s.get('问题', []) if x['k'] != key]
+    if text:
+        since = next((x['since'] for x in s.get('问题', []) if x['k'] == key), now().isoformat(timespec='seconds'))
+        ps.append({'k': key, 't': re.sub(r'\s+', ' ', text)[:400], 'since': since})
+    s['问题'] = sorted(ps, key=lambda x: x['since'])
+    write(STATUS, dump(s))
+
+
+# ---------------------------------------------------------------- 先后顺序：同一条记录，后发的不会被先发的盖掉
+def run_no():
+    return int(os.environ.get('GITHUB_RUN_ID') or 0)
+
+
+def newer(key, order):
+    """这次运行比上次改这条的那次更晚（或就是同一次）才算数。"""
+    return run_no() >= order.get(key, 0) or not run_no()
+
+
+def save_order(order, keys):
+    n = run_no()
+    if n:
+        for k in keys:
+            order[k] = n
+        keep = sorted(order.items(), key=lambda x: (-x[1], x[0]))[:1500]
+        write(ORDER, dump(dict(sorted(keep))))
 
 
 def flat(v):
@@ -77,32 +141,23 @@ def clean_days(v):
 
 
 # ---------------------------------------------------------------- 事件
-def on_event():
+def payload():
     with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
         ev = json.load(f)
-    kind, p = ev.get('action') or '', ev.get('client_payload') or {}
-    if isinstance(p.get('q'), str) and not p['q'].strip():   # 姓名或日期还没填时，飞书公式是空的
-        return print('姓名或日期还没填，先不收')
-    if isinstance(p.get('q'), str):            # 飞书公式把整条记录编码成一段文字，避免引号、换行弄坏格式
-        q = p['q']
-        p = {k: v[0] for k, v in urllib.parse.parse_qs(q, keep_blank_values=True).items()}
-    if kind == 'set-status':
-        return set_status(flat(p.get('name')), flat(p.get('status')), to_date(p.get('date')))
-    if kind == 'set-company':
-        items = p.get('list') if isinstance(p.get('list'), list) else [p]
-        return set_companies([(flat(x.get('name')), flat(x.get('company'))) for x in items[:200] if isinstance(x, dict)])
+    p = ev.get('client_payload') or {}
+    if not isinstance(p, dict):
+        sys.exit('收到的内容格式不对')
+    return ev.get('action') or '', p
+
+
+def decode(q):
+    """飞书公式把整条记录编码成一段文字，避免引号、换行弄坏格式；这里还原成一条评定。"""
+    p = {k: v[0] for k, v in urllib.parse.parse_qs(q, keep_blank_values=True, errors='strict').items()}
     rid = flat(p.get('rid'))
     if not re.fullmatch(r'[A-Za-z0-9_-]{3,64}', rid):
-        sys.exit('这条推送没有正确的记录编号，已忽略')
-    path = os.path.join(FEISHU, rid + '.json')
-    if kind == 'eval-delete':
-        if os.path.exists(path):
-            os.remove(path)
-        return print('已删除一条评定')
-    if kind != 'eval-upsert':
-        sys.exit('不认识的事件')
+        sys.exit('这条推送没有正确的记录编号')
     rec = {
-        '评定日期': to_date(p.get('date')) or flat(p.get('date')),
+        '评定日期': to_date(p.get('date')),
         '姓名': re.sub(r'\s+', '', flat(p.get('name'))),
         '组别': flat(p.get('group')),
         '综合评定': flat(p.get('verdict')),
@@ -111,17 +166,142 @@ def on_event():
         '班次': clean_days(p.get('days')),
         '工作时间段': flat(p.get('hours')),
         '来源': '问卷',
+        '提交时间': flat(p.get('at')),
+        '长度': len(q),
     }
-    if not rec['姓名'] or not rec['评定日期']:
-        # 新建记录时可能先建空行再填内容：没填完的先不收；以前收过的，说明被清空了，删掉
-        if os.path.exists(path):
-            os.remove(path)
+    if not rec['姓名'] or not flat(p.get('date')):
+        return rid, None
+    if not rec['评定日期']:
+        sys.exit('有一条评定的日期认不出来：' + flat(p.get('date'))[:30])
+    if rec['综合评定'] not in VERDICT:
+        sys.exit('有一条评定的「综合评定」认不出来：' + rec['综合评定'][:20])
+    if any(len(str(v)) > 3000 for v in rec.values()) or len(rec['姓名']) > 40:
+        sys.exit('有一条评定的内容过长')
+    return rid, rec
+
+
+def rec_path(rid):
+    return os.path.join(FEISHU, rid + '.json')
+
+
+def on_event():
+    kind, p = payload()
+    if kind == 'set-status':
+        return set_status(flat(p.get('name')), flat(p.get('status')), to_date(p.get('date')))
+    if kind == 'set-company':
+        items = p.get('list') if isinstance(p.get('list'), list) else [p]
+        return set_companies([(flat(x.get('name')), flat(x.get('company'))) for x in items[:200] if isinstance(x, dict)])
+    if kind not in ('eval-upsert', 'eval-delete'):
+        sys.exit('不认识的事件')
+    q = p.get('q')
+    if isinstance(q, str) and not q.strip():             # 姓名或日期还没填时，飞书公式是空的
         return print('姓名或日期还没填，先不收')
-    if any(len(v) > 3000 for v in rec.values()) or len(rec['姓名']) > 40:
-        sys.exit('内容过长，已忽略')
-    rec['提交时间'] = flat(p.get('at'))
-    write(path, json.dumps(rec, ensure_ascii=False, indent=1) + '\n')
-    print('已更新一条评定')
+    if not isinstance(q, str):
+        q = urllib.parse.urlencode({k: flat(v) for k, v in p.items()})
+    order = read_json(ORDER, {})
+    if kind == 'eval-delete':
+        rid = flat((urllib.parse.parse_qs(q).get('rid') or [''])[0])
+        if not re.fullmatch(r'[A-Za-z0-9_-]{3,64}', rid):
+            sys.exit('这条推送没有正确的记录编号')
+        rec = None
+    else:
+        rid, rec = decode(q)
+    if not newer('eval:' + rid, order):
+        return print('这条已经有更新的版本，跳过')
+    if rec is None:                                      # 删掉了，或者姓名、日期被清空
+        if os.path.exists(rec_path(rid)):
+            os.remove(rec_path(rid))
+    else:
+        write(rec_path(rid), dump(rec))
+    save_order(order, ['eval:' + rid])
+    stamp(最近推送=now().isoformat(timespec='seconds'))
+    print('已删除一条评定' if rec is None else '已更新一条评定')
+
+
+# ---------------------------------------------------------------- 每天核对：飞书把最近的记录全部再送一遍
+def parse_index(text):
+    """「记录编号~长度~效率指标~综合评定~月日~姓名」一条接一条。"""
+    out = {}
+    for part in re.split(r'(?=rec[0-9A-Za-z]{6,}~\d+~)', text):
+        part = part.strip(' ,，、;；\r\n\t')
+        if not part:
+            continue
+        x = part.split('~')
+        if len(x) < 4 or not re.fullmatch(r'rec[0-9A-Za-z]{6,}', x[0]) or not x[1].isdigit():
+            sys.exit('飞书送来的核对数据格式不对')
+        if x[0] in out:
+            sys.exit('飞书送来的核对数据里有重复的编号')
+        out[x[0]] = {'长度': int(x[1]), '效率指标': x[2].strip(), '综合评定': x[3].strip(), '谁': (urllib.parse.unquote(x[5]) + ' ' + x[4][:2].lstrip('0') + '/' + x[4][2:].lstrip('0')) if len(x) > 5 and len(x[4]) == 4 else '有一条'}
+    return out
+
+
+def same_num(a, b):
+    try:
+        return float(a or 0) == float(b or 0) and bool(a) == bool(b)
+    except ValueError:
+        return a == b
+
+
+def on_sync():
+    kind, p = payload()
+    if kind != 'feishu-sync':
+        sys.exit('不认识的事件')
+    count = lambda k: int(flat(p.get(k)) or 0) if re.fullmatch(r'\d*(\.0+)?', flat(p.get(k))) else -1
+    n, m = int(count('n')), int(count('m')) if 'm' in p else int(count('n'))
+    full = [x.strip(' ,，、;；\r\n\t') for x in re.split(r'(?=rid=)', flat(p.get('full')))]
+    full = [x for x in full if x]
+    index = parse_index(flat(p.get('index')))
+    # 条数对不上，说明飞书这次没有送完整，整个不用
+    if len(full) != n or len(index) != m:
+        sys.exit('飞书这次送来的核对数据不完整（应有 %d、%d 条，收到 %d、%d 条）' % (n, m, len(full), len(index)))
+    got = {}
+    for q in full:
+        rid, rec = decode(q)
+        if rid in got or rec is None:
+            sys.exit('飞书送来的核对数据里有重复或空白的记录')
+        if rid in index and index[rid]['长度'] != len(q):
+            sys.exit('飞书送来的核对数据被截断了')
+        got[rid] = rec
+    order = read_json(ORDER, {})
+    old = {fn[:-5]: read_json(os.path.join(FEISHU, fn), {}) for fn in (os.listdir(FEISHU) if os.path.isdir(FEISHU) else []) if fn.endswith('.json')}
+    bare = lambda r: {k: v for k, v in r.items() if k != '长度'}
+    save, added, fixed = {}, [], []
+    for rid, rec in got.items():
+        if old.get(rid) == rec or not newer('eval:' + rid, order):
+            continue
+        save[rid] = rec
+        if rid not in old:
+            added.append(rec)
+        elif bare(old[rid]) != bare(rec):
+            fixed.append(rec)
+    # 更早几天的只核对，不带全文：缺的、改过却没推过来的，要提醒
+    lost = []
+    for rid, x in index.items():
+        if rid in got or not newer('eval:' + rid, order):
+            continue
+        r = old.get(rid)
+        if r is None or ('长度' in r and r['长度'] != x['长度']) or not same_num(r['效率指标'], x['效率指标']) or r['综合评定'] != x['综合评定']:
+            lost.append(x['谁'])
+    # 飞书里已经没有、看板还留着的：连续两次核对都没有才删；一次超过 3 条不自动删
+    t = now()
+    lo, hi = (t - datetime.timedelta(days=6)).strftime('%Y%m%d%H%M%S'), (t - datetime.timedelta(hours=2)).strftime('%Y%m%d%H%M%S')
+    gone = [rid for rid, r in old.items() if rid not in index and rid not in got and lo < r.get('提交时间', '') < hi and newer('eval:' + rid, order)]
+    before = set(status().get('待删', []))
+    drop = [r for r in gone if r in before] if len(gone) <= 3 else []
+    # ---- 到这里全部检查完，开始写 ----
+    for rid, rec in save.items():
+        write(rec_path(rid), dump(rec))
+    for rid in drop:
+        os.remove(rec_path(rid))
+    save_order(order, ['eval:' + r for r in list(save) + drop])
+    stamp(最近核对=t.isoformat(timespec='seconds'), 待删=sorted(set(gone) - set(drop)))
+    who = lambda xs: '、'.join(sorted(xs)[:10]) + (' 等 %d 条' % len(xs) if len(xs) > 10 else '')
+    problem('sync')
+    problem('sync-late')
+    problem('event')
+    problem('sync-lost', '飞书里有 %d 条旧评定和看板对不上：%s。请在「② 评定结果」里找到它，随便改一个字再改回来，看板就会重新收到' % (len(lost), who(lost)) if lost else None)
+    problem('sync-gone', '看板里有 %d 条评定，飞书里已经找不到，数量太多没有自动删：%s' % (len(gone), who([old[r]['姓名'] + ' ' + old[r]['评定日期'][5:] for r in gone])) if len(gone) > 3 else None)
+    print('核对完成：飞书 %d 条，补收 %d 条，更正 %d 条，删除 %d 条，对不上 %d 条' % (len(index), len(added), len(fixed), len(drop), len(lost)))
 
 
 def person(name):
@@ -142,25 +322,33 @@ def set_status(name, status, date):
     if status not in DONE + ('',):
         sys.exit('状态不正确，已忽略')
     rows, row = person(name)
+    order = read_json(ORDER, {})
+    if not newer('status:' + row['姓名'], order):
+        return print('这个人已经有更新的状态，跳过')
     row['状态'] = status
-    row['状态日期'] = (date or datetime.datetime.now(JST).strftime('%Y-%m-%d')) if status else ''
+    row['状态日期'] = (date or now().strftime('%Y-%m-%d')) if status else ''
     write(os.path.join(DATA, 'people.csv'), dump_csv(rows, list(rows[0])))
+    save_order(order, ['status:' + row['姓名']])
+    problem('click')
     print('已更新状态')
 
 
 def set_companies(items):
-    good = 0
+    order, done = read_json(ORDER, {}), []
+    if not items or any(c not in COMPANY for _, c in items):
+        sys.exit('派遣会社不在列表里')
+    for name, _ in items:
+        person(name)                                     # 先确认每个人都在名单里，再开始写
     for name, company in items:
-        if company not in COMPANY:
-            print('有一条的派遣会社不在列表里，已跳过')
-            continue
         rows, row = person(name)
+        if not newer('company:' + row['姓名'], order):
+            continue
         row['派遣会社'] = company
         write(os.path.join(DATA, 'people.csv'), dump_csv(rows, list(rows[0])))
-        good += 1
-    if not good:
-        sys.exit('没有可以更新的派遣会社')
-    print('已更新派遣会社', good, '人')
+        done.append('company:' + row['姓名'])
+    save_order(order, done)
+    problem('click')
+    print('已更新派遣会社', len(done), '人')
 
 
 # ---------------------------------------------------------------- 合并
@@ -169,8 +357,7 @@ def merged_evals():
     if os.path.isdir(FEISHU):
         for fn in sorted(os.listdir(FEISHU)):
             if fn.endswith('.json'):
-                with open(os.path.join(FEISHU, fn), encoding='utf-8') as f:
-                    fei.append(json.load(f))
+                fei.append(read_json(os.path.join(FEISHU, fn), {}))
     have = {(r['姓名'], r['评定日期']) for r in fei}
     # 同一个人同一天，飞书推送过来的替换以前手动导入的
     base = [r for r in read_csv('evals.csv') if r['来源'] != '问卷' or (r['姓名'], r['评定日期']) not in have]
@@ -186,6 +373,9 @@ def merged_daily():
 
 
 # ---------------------------------------------------------------- WMS
+CERT = {}
+
+
 def wms_opener(cert):
     """看板用的是自签名证书时，只认 WMS_CERT 里登记的那一张；对不上就不发请求。没填则按正常规则检查。"""
     pin = re.sub(r'[^0-9a-f]', '', re.sub(r'(?i)sha-?256', '', cert).lower())
@@ -197,7 +387,8 @@ def wms_opener(cert):
     class Pinned(http.client.HTTPSConnection):
         def connect(self):
             super().connect()
-            if hashlib.sha256(self.sock.getpeercert(True)).hexdigest() != pin:
+            CERT['der'] = self.sock.getpeercert(True)
+            if hashlib.sha256(CERT['der']).hexdigest() != pin:
                 self.close()
                 sys.exit('WMS 看板的证书和登记的不一样，已停止读取。可能是看板换了证书，也可能填成了「公钥」那一行')
 
@@ -211,74 +402,153 @@ def wms_opener(cert):
     return urllib.request.build_opener(Handler())
 
 
+def cert_days(der):
+    """证书还有几天到期；读不出来返回 None。"""
+    try:
+        t = subprocess.run(['openssl', 'x509', '-inform', 'DER', '-noout', '-enddate'], input=der, capture_output=True, timeout=10).stdout.decode()
+        return (datetime.datetime.strptime(t.split('=')[1].strip(), '%b %d %H:%M:%S %Y %Z') - datetime.datetime.utcnow()).days
+    except Exception:
+        return None
+
+
 def wms():
     url = os.environ.get('WMS_URL', '').strip()
     if not url:
-        return print('还没有设置 WMS 地址，跳过对账')
+        sys.exit('没有设置 WMS 地址')
     if 'api.php' not in url:                    # 直接粘贴看板网址也可以，自动换成取数地址
         url = urllib.parse.urljoin(url if '://' in url else 'http://' + url, '/api.php?action=data')
     opener = wms_opener(os.environ.get('WMS_CERT', ''))
-    err = None
-    for i in range(3):
+    waits = [5, 15, 30, 60, 90] if not os.environ.get('FAST') else [0]      # FAST 只在演练时用
+    for i in range(len(waits) + 1):
         try:
             with opener.open(urllib.request.Request(url, headers={'User-Agent': 'xinren-dashboard'}), timeout=40) as r:
-                j = json.loads(r.read())
+                body = r.read()
+            j = json.loads(body)
             break
         except Exception as e:                  # 不打印地址
             why = getattr(e, 'reason', e)
             if isinstance(why, ssl.SSLCertVerificationError):
-                sys.exit('WMS 看板的证书不受信任：请在 GitHub Secrets 里添加 WMS_CERT（证书的 SHA-256 指纹）')
-            err = type(why).__name__ if not isinstance(e, urllib.error.HTTPError) else 'HTTP %d' % e.code
-            if i < 2:
-                time.sleep(5 * (i + 1))
+                sys.exit('WMS 看板的证书不受信任')
+            if isinstance(e, ValueError):
+                err = 'WMS 看板返回的不是数据，可能改版了，或者加了登录'
+            else:
+                err = 'WMS 看板连不上（%s）' % ('HTTP %d' % e.code if isinstance(e, urllib.error.HTTPError) else type(why).__name__)
+            if i < len(waits):
+                time.sleep(waits[i])
     else:
-        sys.exit('WMS 看板连不上：' + str(err) + '（如果只能在公司网络打开，GitHub 就访问不到）')
-    apply_wms(j, datetime.datetime.now(JST))
+        sys.exit(err + '，试了 %d 次' % (len(waits) + 1))
+    apply_wms(j, now())
+    left = cert_days(CERT.get('der', b''))
+    problem('cert-soon', 'WMS 看板的证书还有 %d 天到期。到期换新证书后，看板会先停止对账，需要重新登记一次证书' % left if left is not None and left <= 30 else None)
 
 
-def apply_wms(j, now):
-    perf = j['sections']['perf']['data']['perf']
-    tasks, shelves = perf['tasks'], perf.get('shelves') or {}
-    if not tasks:
-        sys.exit('WMS 看板没有返回数据')
+def tidy_wms(j):
+    """把 WMS 返回的内容逐项检查一遍；格式有任何一处和平时不同，就停下。"""
+    try:
+        d = j['sections']['perf']['data']
+        tasks, shelves = d['perf']['tasks'] or {}, d['perf'].get('shelves') or {}
+        made = str(d.get('generatedAt') or '')
+        isn = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
+        for day, kinds in tasks.items():
+            datetime.date.fromisoformat(day)
+            for areas in kinds.values():
+                for ps in areas.values():
+                    for x in ps.values():
+                        assert len(x) >= 4 and all(isn(v) for v in x[:4]) and 0 <= x[3] - x[2] <= 24 * 3600e3 and x[0] <= 2000 and x[1] <= 20000
+        for day, areas in shelves.items():
+            datetime.date.fromisoformat(day)
+            for ps in areas.values():
+                assert all(isn(x) and x <= 100000 for x in ps.values())
+    except (KeyError, TypeError, ValueError, AttributeError, AssertionError):
+        sys.exit('WMS 看板的数据格式和平时不一样，可能改版了')
+    return tasks, shelves, made
+
+
+def apply_wms(j, t):
+    tasks, shelves, made = tidy_wms(j)
+    # 看板自己多久没更新了
+    m = re.match(r'(\d{4}-\d\d-\d\d)[ T](\d\d):(\d\d)', made)
+    age = (t.replace(tzinfo=None) - datetime.datetime.strptime(' '.join([m[1], m[2] + ':' + m[3]]), '%Y-%m-%d %H:%M')).total_seconds() / 3600 if m else None
     # 当天的数据要到晚上 9 点以后才收，免得半天的件数算进完成率
-    limit = now.strftime('%Y-%m-%d') if now.hour >= 21 else (now - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
+    limit = t.strftime('%Y-%m-%d') if t.hour >= 21 else (t - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
     names = {r['姓名'] for r in read_csv('people.csv')} | {r['姓名'] for r in merged_evals()}
-    got = {}
+    old = {(r['姓名'], r['日期']): r for r in read_csv('wms.csv')}
+    if not tasks and t.day > 5:                 # 月初放假时可能确实还没有作业
+        sys.exit('WMS 看板没有返回任何作业数据')
+    lo = min(tasks) if tasks else '9999'
+    got, odd = {}, set()
+    blank = lambda: dict(pp=0, pt=0, vp=0, vt=0, s=0, a=None, b=None)
     for d in sorted(set(tasks) | set(shelves)):
-        if d > limit:
+        if d > limit or d < lo:
             continue
-        for t, areas in (tasks.get(d) or {}).items():
-            if t not in ('20', '39', '32', '33'):
-                continue
-            for area, ps in areas.items():
+        for k, areas in (tasks.get(d) or {}).items():
+            for ps in areas.values():
                 for n, x in ps.items():
+                    n = re.sub(r'\s+', '', n)
                     if n not in names:
                         continue
-                    g = got.setdefault((n, d), dict(pp=0, pt=0, vp=0, vt=0, s=0, a=None, b=None))
-                    if t in ('20', '39'):
+                    if k not in ('20', '39', '32', '33'):
+                        odd.add(k)
+                        continue
+                    g = got.setdefault((n, d), blank())
+                    if k in ('20', '39'):
                         g['pt'] += x[0]; g['pp'] += x[1]
                     else:
                         g['vt'] += x[0]; g['vp'] += x[1]
                     g['a'] = x[2] if g['a'] is None else min(g['a'], x[2])
                     g['b'] = x[3] if g['b'] is None else max(g['b'], x[3])
-        for area, ps in (shelves.get(d) or {}).items():
+        for ps in (shelves.get(d) or {}).values():
             for n, x in ps.items():
+                n = re.sub(r'\s+', '', n)
                 if n in names:
-                    got.setdefault((n, d), dict(pp=0, pt=0, vp=0, vt=0, s=0, a=None, b=None))['s'] += x
-    old = {(r['姓名'], r['日期']): r for r in read_csv('wms.csv')}
-    lo = min(tasks)
-    keep = {k: r for k, r in old.items() if k[1] < lo or k[1] > limit}
+                    got.setdefault((n, d), blank())['s'] += x
+    new = {}
     for (n, d), g in got.items():
         kind = '拣货' if g['pp'] and g['pp'] >= g['vp'] else '增值' if g['vt'] else '上架'
-        keep[(n, d)] = {
+        new[(n, d)] = {
             '姓名': n, '日期': d, '星期': '周' + '一二三四五六日'[datetime.date.fromisoformat(d).weekday()], '主要作业': kind,
             '拣货包裹': g['pp'], '拣货任务': g['pt'], '增值包裹': g['vp'], '增值任务': g['vt'], '上架件数': g['s'],
             '在岗时长': '' if g['a'] is None else round((g['b'] - g['a']) / 3600000, 2), '区域': '',
         }
+    # ---- 和上次收到的比：过去的日子不应该变少。少了很多，说明这次没有返回完整，整次不用 ----
+    size = lambda r: int(r['拣货包裹'] or 0) + int(r['增值任务'] or 0) + int(r['上架件数'] or 0)
+    seen = {k: r for k, r in old.items() if lo <= k[1] <= limit and k[0] in names}
+    lack = sorted(k for k in seen if k not in new)
+    less = sorted(k for k in seen if k in new and size(new[k]) < size(seen[k]))
+    force = os.environ.get('ACCEPT') == 'true'
+    if len(lack) + len(less) > 3 and not force:
+        sys.exit('WMS 返回的数据比上次少了：%d 条不见了，%d 条数字变小（共 %d 条）。先不用这次的数据' % (len(lack), len(less), len(seen)))
+    # 只有一两条不见了：先保留原来的，连续两天都没有，才以 WMS 为准删掉
+    wait0, wait = status().get('WMS缺', {}), {}
+    for n, d in lack:
+        k = n + '|' + d
+        first = wait0.get(k) or t.isoformat(timespec='seconds')
+        if not force and (t - datetime.datetime.fromisoformat(first)).total_seconds() < 44 * 3600:
+            wait[k] = first
+    keep = {k: r for k, r in old.items() if k[1] < lo or (k[1] > limit and k[0] in names) or (k[0] + '|' + k[1]) in wait}
+    keep.update(new)
+    # ---- 到这里全部检查完，开始写 ----
     rows = [keep[k] for k in sorted(keep)]
     write(os.path.join(DATA, 'wms.csv'), dump_csv(rows, DAILY_F))
-    print('WMS 已更新到', limit, '共', len(rows), '条')
+    last = max([d for d in tasks if d <= limit and tasks[d]], default=status().get('WMS数据到', ''))
+    stamp(最近对账=t.isoformat(timespec='seconds'), WMS数据到=last, WMS缺=wait)
+    problem('wms')
+    problem('wms-old', 'WMS 看板自己已经 %d 小时没有更新了（最后更新 %s），作业量可能不是最新' % (age, made) if age is not None and age > 26 else '读不到 WMS 看板的更新时间，看板可能改版了' if age is None else None)
+    problem('wms-kind', 'WMS 出现了新的作业类型 %s，还没有算进作业量' % '、'.join(sorted(odd)) if odd else None)
+    problem('wms-lack', 'WMS 里有 %d 条以前有的记录不见了：%s。看板先保留原来的数字，明天还没有就以 WMS 为准' % (len(wait), '、'.join(k.replace('|', ' ') for k in sorted(wait))) if wait else None)
+    print('WMS 已更新到', limit, '共', len(rows), '条，数字变小', len(less), '条，不见了', len(lack), '条')
+
+
+# ---------------------------------------------------------------- 定时自检：别的环节有没有按时工作
+def watch():
+    s, t = status(), now()
+    hours = lambda k: (t - datetime.datetime.fromisoformat(s[k])).total_seconds() / 3600 if s.get(k) else None
+    h = hours('最近核对')
+    problem('sync-late', '飞书已经 %d 小时没有送来核对数据。请打开表格右上角「自动化」，看「看板同步-每天核对（勿删）」是不是被关掉或运行失败' % h if h is not None and h > 26 else None)
+    left = (datetime.date.fromisoformat(KEY_EXPIRES) - t.date()).days
+    problem('key-soon', 'GitHub 密钥还有 %d 天到期（%s），到期后飞书就推不过来了，请提前换一个新的' % (left, KEY_EXPIRES) if 0 <= left <= 30 else None)
+    if h is not None and h < 26 and left < 0:
+        problem('key-soon')
 
 
 # ---------------------------------------------------------------- 生成网页
@@ -297,20 +567,42 @@ def build(out=None):
     s = rd('index.html').replace('<meta name="dash-one-writer">\n', '').replace('<meta name="dash-form" content="dashboard">\n', '')
     # 评语里就算写了 </script> 也不会弄坏网页
     js = json.dumps(raw, ensure_ascii=False).replace('<', '\\u003c').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
-    shim = rd('shim.js').replace('__RAW__', js)
+    ver = hashlib.sha256((js + rd('index.html') + rd('shim.js') + rd('tokens.css') + rd('d3.js')).encode()).hexdigest()[:16]
+    stamp(更新=now().isoformat(timespec='seconds'), 日期=now().strftime('%Y-%m-%d'), 版本=ver)
+    pub = {k: v for k, v in status().items() if k in ('更新', '版本', '最近核对', '最近对账', 'WMS数据到', '问题')}
+    shim = rd('shim.js').replace('__STATUS__', json.dumps(pub, ensure_ascii=False).replace('<', '\\u003c')).replace('__RAW__', js)
     i = s.index('<style>') + len('<style>')
     s = s[:i] + '\n' + rd('tokens.css') + s[i:]
     html = ('<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             '<meta name="robots" content="noindex, nofollow">\n<meta name="referrer" content="no-referrer">\n'
             '<title>瑞江仓 新人表现评定</title>\n'
-            '<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>\n'
+            '<link rel="icon" href="data:,">\n'
+            '<script id="d3">' + rd('d3.js') + '</script>\n'
             '</head>\n<body>\n<div id="dash-root">\n<script>\n' + shim + '\n</script>\n' + s +
-            '\n<script>window.__runDraws();</script>\n</div>\n</body>\n</html>\n')
+            '\n<script>window.__runDraws();</script>\n</div>\n'
+            # 万一浏览器没能把内容画出来，至少说清楚，不留一张空白页
+            '<script id="guard">addEventListener("load",function(){var n=document.querySelector(\'[data-draw="nav"]\');if(!n||!n.children.length){var p=document.createElement("p");p.textContent="页面没有正常显示，请刷新一次；还是不行，请换用 Chrome 打开。";p.style.cssText="padding:24px;font-size:16px";document.body.prepend(p)}});</script>\n'
+            '</body>\n</html>\n')
     write(out or os.path.join(ROOT, 'index.html'), html)
     print('网页已生成')
 
 
+def finish():
+    """把检查结果写成一句话，飞书每天来读这个文件。"""
+    qa = read_json(os.environ.get('QA_OUT', ''), []) if os.environ.get('QA_OUT') else None
+    s = status()
+    if qa is not None:
+        s['需要核对'] = qa
+    ps = [x['t'] for x in s.get('问题', [])]
+    qa = s.get('需要核对', [])
+    s['状态'] = '有问题' if ps else '需要核对' if qa else '正常'
+    s['内容'] = '\n'.join(['【程序】' + x for x in ps] + ['【数据】' + x for x in qa]) or '没有发现问题'
+    write(STATUS, dump(s))
+
+
 if __name__ == '__main__':
     cmd = sys.argv[1]
-    {'event': on_event, 'wms': wms, 'build': lambda: build(sys.argv[2] if len(sys.argv) > 2 else None)}[cmd]()
+    {'event': on_event, 'sync': on_sync, 'wms': wms, 'watch': watch, 'finish': finish,
+     'problem': lambda: problem(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None),
+     'build': lambda: build(sys.argv[2] if len(sys.argv) > 2 else None)}[cmd]()
