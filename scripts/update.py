@@ -14,6 +14,7 @@ JST = datetime.timezone(datetime.timedelta(hours=9))
 EVAL_F = ['评定日期', '姓名', '组别', '综合评定', '组长评语', '效率指标', '班次', '工作时间段', '来源']
 DAILY_F = ['姓名', '日期', '星期', '主要作业', '拣货包裹', '拣货任务', '增值包裹', '增值任务', '上架件数', '在岗时长', '区域']
 DONE = ('已留用', '已优化')
+COMPANY = ('バリューアップ', '株式会社ムーセン', '金谷国际商事株式会社', 'Neware', '长城株式会社', '宏達株式会社', '众腾', 'ARVAS', '神田通商', 'さくらんぼ', '株式会社楽一番')
 
 
 def read_csv(name):
@@ -87,6 +88,8 @@ def on_event():
         p = {k: v[0] for k, v in urllib.parse.parse_qs(q, keep_blank_values=True).items()}
     if kind == 'set-status':
         return set_status(flat(p.get('name')), flat(p.get('status')), to_date(p.get('date')))
+    if kind == 'set-company':
+        return set_company(flat(p.get('name')), flat(p.get('company')))
     rid = flat(p.get('rid'))
     if not re.fullmatch(r'[A-Za-z0-9_-]{3,64}', rid):
         sys.exit('这条推送没有正确的记录编号，已忽略')
@@ -120,24 +123,37 @@ def on_event():
     print('已更新一条评定')
 
 
-def set_status(name, status, date):
+def person(name):
+    """取名单里这个人的一行；只在评定里出现过、名单里还没有的，补一行空的。"""
     name = re.sub(r'\s+', '', name)
-    if not name or len(name) > 40 or status not in DONE + ('',):
-        sys.exit('状态不正确，已忽略')
     rows = read_csv('people.csv')
-    fields = list(rows[0])
-    known = {r['姓名'] for r in rows} | {e['姓名'] for e in merged_evals()}
-    if name not in known:
+    if not name or len(name) > 40 or name not in {r['姓名'] for r in rows} | {e['姓名'] for e in merged_evals()}:
         sys.exit('名单里没有这个人，已忽略')
     row = next((r for r in rows if r['姓名'] == name), None)
     if row is None:
-        row = {k: '' for k in fields}
+        row = {k: '' for k in rows[0]}
         row['姓名'] = name
         rows.append(row)
+    return rows, row
+
+
+def set_status(name, status, date):
+    if status not in DONE + ('',):
+        sys.exit('状态不正确，已忽略')
+    rows, row = person(name)
     row['状态'] = status
     row['状态日期'] = (date or datetime.datetime.now(JST).strftime('%Y-%m-%d')) if status else ''
-    write(os.path.join(DATA, 'people.csv'), dump_csv(rows, fields))
+    write(os.path.join(DATA, 'people.csv'), dump_csv(rows, list(rows[0])))
     print('已更新状态')
+
+
+def set_company(name, company):
+    if company not in COMPANY:
+        sys.exit('派遣会社不在列表里，已忽略')
+    rows, row = person(name)
+    row['派遣会社'] = company
+    write(os.path.join(DATA, 'people.csv'), dump_csv(rows, list(rows[0])))
+    print('已更新派遣会社')
 
 
 # ---------------------------------------------------------------- 合并
@@ -267,6 +283,7 @@ def build(out=None):
         'daily': dump_csv(merged_daily(), DAILY_F),
         'people': dump_csv(people, list(people[0])),
         'evals': dump_csv(merged_evals(), EVAL_F),
+        'companies': '名称\n' + '\n'.join(COMPANY) + '\n',
         'att': open(os.path.join(DATA, 'att.csv'), encoding='utf-8-sig').read(),
         'checked': dump_csv(read_csv('checked.csv'), ['姓名', '日期', '说明']),   # 已经人工核实、不用再提醒的
     }

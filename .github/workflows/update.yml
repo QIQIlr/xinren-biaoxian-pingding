@@ -1,7 +1,7 @@
 name: 看板自动更新
 on:
   repository_dispatch:
-    types: [eval-upsert, eval-delete, set-status]
+    types: [eval-upsert, eval-delete, set-status, set-company]
   schedule:
     - cron: "15 13 * * *"   # 每天 22:15（日本时间）
     - cron: "30 0 * * *"    # 每天 09:30（日本时间）

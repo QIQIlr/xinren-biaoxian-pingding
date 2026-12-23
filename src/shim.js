@@ -36,11 +36,12 @@
     colors: ['#3b6fd8', '#9b59d0', '#e07b39', '#2a9d8f'],
   };
   // ===== 管理模式：只有在网址后面加 #admin 并填过密钥的浏览器才有按钮，别人打开看不到 =====
-  const REPO = 'QIQIlr/xinren-biaoxian-pingding', K = 'nv-admin-key', PEND = 'nv-pending';
+  const REPO = 'QIQIlr/xinren-biaoxian-pingding', K = 'nv-admin-key', PEND = 'nv-pending', PENDCO = 'nv-pending-co';
   const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* 浏览器不允许保存时忽略 */ } };
   const jst = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
   const pending = () => { try { return JSON.parse(get(PEND) || '{}') || {}; } catch (e) { return {}; } };
+  const pendCo = () => { try { return JSON.parse(get(PENDCO) || '{}') || {}; } catch (e) { return {}; } };
   const basePeople = src.people.data;
   // 刚点完、服务器还没更新好的这几分钟，先在本机按新状态显示；10 分钟后以服务器为准
   const overlay = () => {
@@ -53,25 +54,52 @@
     const seen = new Set();
     const rows = basePeople.map((x) => { seen.add(x['姓名']); const q = p[x['姓名']]; return q ? Object.assign({}, x, { 状态: q.status || null, 状态日期: q.date || null }) : x; });
     for (const n in p) if (!seen.has(n)) rows.push({ 姓名: n, 状态: p[n].status || null, 状态日期: p[n].date || null });
+    const c = pendCo(); let cc = false;
+    for (const n in c) {
+      const b = basePeople.find((x) => x['姓名'] === n);
+      if (now - c[n].at > 6e5 || (b && b['派遣会社'] === c[n].co)) { delete c[n]; cc = true; continue; }
+      const k = rows.findIndex((x) => x['姓名'] === n);
+      if (k >= 0) rows[k] = Object.assign({}, rows[k], { 派遣会社: c[n].co }); else rows.push({ 姓名: n, 派遣会社: c[n].co });
+    }
+    if (cc) put(PENDCO, Object.keys(c).length ? JSON.stringify(c) : null);
     src.people = { status: 'ok', data: rows }; cache = {};
   };
   overlay();
-  const send = async (name, status) => {
+  const post = async (type, payload) => {
     const key = get(K); if (!key) throw new Error('还没有填密钥');
-    const date = status ? jst() : '';
     let res;
     try {
-      res = await fetch('https://api.github.com/repos/' + REPO + '/dispatches', { method: 'POST', headers: { Authorization: 'Bearer ' + key, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' }, body: JSON.stringify({ event_type: 'set-status', client_payload: { name, status, date } }) });
+      res = await fetch('https://api.github.com/repos/' + REPO + '/dispatches', { method: 'POST', headers: { Authorization: 'Bearer ' + key, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' }, body: JSON.stringify({ event_type: type, client_payload: payload }) });
     } catch (e) { throw new Error('网络连不上 GitHub，请稍后再试'); }
     if (res.status === 401) throw new Error('密钥已失效，请重新填写');
     if (res.status === 403 || res.status === 404) throw new Error('这个密钥没有权限修改看板');
     if (!res.ok) throw new Error('没有成功（' + res.status + '），请稍后再试');
+  };
+  const send = async (name, status) => {
+    const date = status ? jst() : '';
+    await post('set-status', { name, status, date });
     const p = pending(); p[name] = { status, date, at: Date.now() }; put(PEND, JSON.stringify(p)); overlay();
+  };
+  const sendCo = async (name, company) => {
+    await post('set-company', { name, company });
+    const p = pendCo(); p[name] = { co: company, at: Date.now() }; put(PENDCO, JSON.stringify(p)); overlay();
   };
   const mk = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
   const btn = (text, fn, go) => { const b = mk('button', text, 'nv-act' + (go ? ' go' : '')); b.type = 'button'; b.addEventListener('click', fn); return b; };
   window.NV_HOST = {
     canEdit: () => !!get(K),
+    // 派遣会社未知的人：管理模式下直接选，选完自动保存
+    company: (name) => {
+      const box = mk('span', null, 'nv-co'), sel = mk('select', null, 'dash-select'); sel.setAttribute('aria-label', name + '的派遣会社');
+      [['', '选择会社…'], ...src.companies.data.map((x) => [x['名称'], x['名称']])].forEach(([v, t]) => { const o = mk('option', t); o.value = v; sel.append(o); });
+      const note = mk('span', '', 'c-bad'); note.setAttribute('role', 'status');
+      sel.addEventListener('change', async () => {
+        if (!sel.value) return;
+        sel.disabled = true; note.textContent = '';
+        try { await sendCo(name, sel.value); window.dash.setParams({ who: name }); } catch (e) { sel.disabled = false; sel.value = ''; note.textContent = e.message; }
+      });
+      box.append(sel, note); return box;
+    },
     actions: (r) => {
       const box = mk('div', null, 'nv-acts'); box.setAttribute('aria-live', 'polite');
       const idle = (msg) => {

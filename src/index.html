@@ -76,6 +76,8 @@
 .nv-side{display:flex;flex-direction:column;align-items:flex-end;gap:var(--s2);max-width:100%}
 .nv-acts{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--s2);font-size:var(--t-cap);line-height:1.5}
 .nv-act{all:unset;box-sizing:border-box;min-height:36px;display:inline-flex;align-items:center;padding:6px 14px;border-radius:999px;border:1px solid var(--line);font-size:var(--t-cap);line-height:1.4;transition:background-color 150ms ease,border-color 150ms ease,transform 160ms var(--ease-out)}
+.nv-co{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--s2);vertical-align:middle}
+.nv-co .dash-select{min-height:36px;max-width:100%}
 .nv-act.go{background:var(--fg);border-color:var(--fg);color:var(--bg)}
 .nv-act[disabled]{opacity:.5;pointer-events:none}
 
@@ -216,7 +218,7 @@
       <tbody>
         <tr><th>数据来源</th><td>组长评定：新人表现评定问卷的「评定结果」表<br>作业量：WMS 看板「绩效」个人查询（每天的件数、单数、作业时长、组别）<br>出勤：考勤表的上下班打卡和实工时</td></tr>
         <tr><th>统计期间</th><td data-draw="period" data-source="days att evals"></td></tr>
-        <tr><th>组长评语</th><td>问卷里的评定和单独补录的评语都按日期列出，默认显示最新一条；左边名单的分类看最新一条带「综合评定」的评定（问卷、补录都算）</td></tr>
+        <tr><th>组长评语</th><td>问卷里的评定和单独补录的评语都按日期列出，默认显示最新一条；综合评定标签和左边名单的分类，一律以日期最新的一次「综合评定」为准，不管以前评的是什么</td></tr>
         <tr><th>去留判断</th><td>以组长的综合评定为准；完成率和出勤只作参考</td></tr>
         <tr><th>出勤</th><td>打卡记录、WMS 作业记录、组长评定，三样中任何一样有记录就算当天出勤；不在排班里但来了也算</td></tr>
         <tr><th>排班</th><td>以组长评定里填的班次为准，从交评定的那一周开始生效；和实际出勤对不上时，以实际出勤为准</td></tr>
@@ -420,7 +422,7 @@ dash.calc('qa', {
       if (w == null || w === 0) miss.push(who + '（填 ' + n + '）');
       else if (Math.abs(w - n) > Math.max(1, n * 0.05)) diff.push(who + '（组长填 ' + n + '，WMS ' + w + '）');
     }
-    if (diff.length) push('提示', '组长填的数和 WMS 对不上，看板按 WMS 算：' + diff.join('、'), true);
+    if (diff.length) push('提示', '组长填的数和 WMS 对不上，系统有记录的以 WMS 为准：' + diff.join('、'));
     if (miss.length) push('提示', '有评定，但 WMS 查不到作业（可能是名字写错、用了别人的账号，或做系统外的活），看板先按组长填的算：' + miss.join('、'), true);
     // 名字很像：同姓、字数相同、只差一个字（三个字以上才查，两个字的名字太容易误报）
     const nmL = roster.map((p) => p['姓名']), like = [];
@@ -762,7 +764,7 @@ dash.calc('cards', {
     const coEl = tx('div', null, 'nv-meta');
     coEl.append(document.createTextNode('派遣会社：'));
     const coV = tx('b', r['派遣会社']); coV.dataset.source = 'cards'; coV.dataset.field = '派遣会社'; coV.dataset.where = '姓名=' + encodeURIComponent(r['姓名']);
-    coEl.append(coV);
+    coEl.append(r['派遣会社'] === '未知' && window.NV_HOST && NV_HOST.canEdit() && NV_HOST.company ? NV_HOST.company(r['姓名']) : coV);
     left.append(tx('h2', r['姓名'], 'nv-name'), tx('div', r['当前组'] + ' · ' + r['班型'] + ' ' + r['时段'], 'nv-meta'), coEl);
     const extraMeta = [r['调岗'] && '调岗：' + r['调岗'], r['支援'] && '支援：' + r['支援'], r['说明'] && '说明：' + r['说明']].filter(Boolean);
     if (extraMeta.length) left.append(tx('div', extraMeta.join('　'), 'nv-meta nv-meta-sm'));
