@@ -80,6 +80,8 @@ def on_event():
     with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
         ev = json.load(f)
     kind, p = ev.get('action') or '', ev.get('client_payload') or {}
+    if isinstance(p.get('q'), str) and not p['q'].strip():   # 姓名或日期还没填时，飞书公式是空的
+        return print('姓名或日期还没填，先不收')
     if isinstance(p.get('q'), str):            # 飞书公式把整条记录编码成一段文字，避免引号、换行弄坏格式
         q = p['q']
         p = {k: v[0] for k, v in urllib.parse.parse_qs(q, keep_blank_values=True).items()}
@@ -87,8 +89,6 @@ def on_event():
         return set_status(flat(p.get('name')), flat(p.get('status')), to_date(p.get('date')))
     rid = flat(p.get('rid'))
     if not re.fullmatch(r'[A-Za-z0-9_-]{3,64}', rid):
-        raw = (ev.get('client_payload') or {}).get('q')
-        print('收到的结构：', type(raw).__name__, len(raw) if isinstance(raw, (str, list)) else '', repr(raw[:24]) if isinstance(raw, str) else '', sorted(p))
         sys.exit('这条推送没有正确的记录编号，已忽略')
     path = os.path.join(FEISHU, rid + '.json')
     if kind == 'eval-delete':
