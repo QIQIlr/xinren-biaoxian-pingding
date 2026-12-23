@@ -5,7 +5,7 @@
   update.py build   合并 data/ 里的数据，重新生成 index.html
 只用标准库。事件内容一律当作数据处理，不会拼进命令里执行。
 """
-import csv, datetime, io, json, os, re, sys, time, urllib.parse, urllib.request
+import csv, datetime, hashlib, http.client, io, json, os, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, 'data')
@@ -163,23 +163,53 @@ def merged_daily():
 
 
 # ---------------------------------------------------------------- WMS
+def wms_opener(cert):
+    """看板用的是自签名证书时，只认 WMS_CERT 里登记的那一张；对不上就不发请求。没填则按正常规则检查。"""
+    pin = re.sub(r'[^0-9a-f]', '', re.sub(r'(?i)sha-?256', '', cert).lower())
+    if not pin:
+        return urllib.request.build_opener()
+    if len(pin) != 64:
+        sys.exit('WMS_CERT 不完整：SHA-256 指纹应该是 64 位')
+
+    class Pinned(http.client.HTTPSConnection):
+        def connect(self):
+            super().connect()
+            if hashlib.sha256(self.sock.getpeercert(True)).hexdigest() != pin:
+                self.close()
+                sys.exit('WMS 看板的证书和登记的不一样，已停止读取。可能是看板换了证书，也可能填成了「公钥」那一行')
+
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE             # 改由上面的指纹核对，比对不上不会发送任何内容
+
+    class Handler(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            return self.do_open(Pinned, req, context=ctx)
+    return urllib.request.build_opener(Handler())
+
+
 def wms():
     url = os.environ.get('WMS_URL', '').strip()
     if not url:
         return print('还没有设置 WMS 地址，跳过对账')
     if 'api.php' not in url:                    # 直接粘贴看板网址也可以，自动换成取数地址
         url = urllib.parse.urljoin(url if '://' in url else 'http://' + url, '/api.php?action=data')
+    opener = wms_opener(os.environ.get('WMS_CERT', ''))
     err = None
     for i in range(3):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'xinren-dashboard'}), timeout=40) as r:
+            with opener.open(urllib.request.Request(url, headers={'User-Agent': 'xinren-dashboard'}), timeout=40) as r:
                 j = json.loads(r.read())
             break
         except Exception as e:                  # 不打印地址
-            err = type(e).__name__
-            time.sleep(5 * (i + 1))
+            why = getattr(e, 'reason', e)
+            if isinstance(why, ssl.SSLCertVerificationError):
+                sys.exit('WMS 看板的证书不受信任：请在 GitHub Secrets 里添加 WMS_CERT（证书的 SHA-256 指纹）')
+            err = type(why).__name__ if not isinstance(e, urllib.error.HTTPError) else 'HTTP %d' % e.code
+            if i < 2:
+                time.sleep(5 * (i + 1))
     else:
-        sys.exit('WMS 看板连不上：' + str(err))
+        sys.exit('WMS 看板连不上：' + str(err) + '（如果只能在公司网络打开，GitHub 就访问不到）')
     apply_wms(j, datetime.datetime.now(JST))
 
 

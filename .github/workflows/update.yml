@@ -17,5 +17,6 @@ jobs:
       - env:
           MODE: ${{ github.event_name == 'repository_dispatch' && 'event' || 'wms' }}
           WMS_URL: ${{ secrets.WMS_URL }}
+          WMS_CERT: ${{ secrets.WMS_CERT }}
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
         run: bash scripts/run.sh "$MODE"
