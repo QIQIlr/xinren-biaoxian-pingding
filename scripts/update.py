@@ -251,8 +251,9 @@ def on_sync():
     full = [x.strip(' ,，、;；\r\n\t') for x in re.split(r'(?=rid=)', flat(p.get('full')))]
     full = [x for x in full if x]
     index = parse_index(flat(p.get('index')))
-    # 条数对不上，说明飞书这次没有送完整，整个不用
-    if len(full) != n or len(index) != m:
+    # 条数对不上，说明飞书这次没有送完整，整个不用。
+    # 核对码的条数必须完全一致；全文里没填姓名的空行不算数，可以比总数少（少掉的会在下面和核对码比出来）
+    if len(full) > n or n < 0 or len(index) != m:
         sys.exit('飞书这次送来的核对数据不完整（应有 %d、%d 条，收到 %d、%d 条）' % (n, m, len(full), len(index)))
     got = {}
     for q in full:
