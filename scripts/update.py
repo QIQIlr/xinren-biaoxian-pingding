@@ -442,10 +442,19 @@ def wms():
     problem('cert-soon', 'WMS 看板的证书还有 %d 天到期。到期换新证书后，看板会先停止对账，需要重新登记一次证书' % left if left is not None and left <= 30 else None)
 
 
+KINDS = {'20': '合箱拣货', '39': '单箱拣货', '32': '合箱增值', '33': '单箱增值'}      # 算进作业量的四种
+
+
 def tidy_wms(j):
     """把 WMS 返回的内容逐项检查一遍；格式有任何一处和平时不同，就停下。"""
     try:
-        d = j['sections']['perf']['data']
+        sec = j['sections']['perf']
+        if sec.get('error') and not sec.get('data'):
+            sys.exit('WMS 看板自己报错了，没有给出数据')
+        d = sec['data']
+        types = d['perf'].get('types')
+        if types is not None and any(types.get(k) != v for k, v in KINDS.items()):
+            sys.exit('WMS 的作业类型和以前不一样了，不能确定哪些算拣货、哪些算增值')
         tasks, shelves = d['perf']['tasks'] or {}, d['perf'].get('shelves') or {}
         made = str(d.get('generatedAt') or '')
         isn = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
@@ -454,18 +463,19 @@ def tidy_wms(j):
             for areas in kinds.values():
                 for ps in areas.values():
                     for x in ps.values():
-                        assert len(x) >= 4 and all(isn(v) for v in x[:4]) and 0 <= x[3] - x[2] <= 24 * 3600e3 and x[0] <= 2000 and x[1] <= 20000
+                        assert len(x) >= 4 and all(isn(v) for v in x[:4]) and x[0] <= 5000 and x[1] <= 50000
         for day, areas in shelves.items():
             datetime.date.fromisoformat(day)
             for ps in areas.values():
                 assert all(isn(x) and x <= 100000 for x in ps.values())
     except (KeyError, TypeError, ValueError, AttributeError, AssertionError):
         sys.exit('WMS 看板的数据格式和平时不一样，可能改版了')
-    return tasks, shelves, made
+    sick = 'WMS 看板提示最近一次读取出错，现在给的是旧数据' if sec.get('error') or sec.get('stale') else 'WMS 看板提示部分数据没有读到' if d['perf'].get('warnings') or d['perf'].get('excludedError') else None
+    return tasks, shelves, made, types or {}, sick
 
 
 def apply_wms(j, t):
-    tasks, shelves, made = tidy_wms(j)
+    tasks, shelves, made, types, sick = tidy_wms(j)
     # 看板自己多久没更新了
     m = re.match(r'(\d{4}-\d\d-\d\d)[ T](\d\d):(\d\d)', made)
     age = (t.replace(tzinfo=None) - datetime.datetime.strptime(' '.join([m[1], m[2] + ':' + m[3]]), '%Y-%m-%d %H:%M')).total_seconds() / 3600 if m else None
@@ -487,16 +497,18 @@ def apply_wms(j, t):
                     n = re.sub(r'\s+', '', n)
                     if n not in names:
                         continue
-                    if k not in ('20', '39', '32', '33'):
-                        odd.add(k)
+                    if k not in KINDS:
+                        if not types or k not in types or re.search('拣货|增值', types[k]):
+                            odd.add(types.get(k, k))
                         continue
                     g = got.setdefault((n, d), blank())
                     if k in ('20', '39'):
                         g['pt'] += x[0]; g['pp'] += x[1]
                     else:
                         g['vt'] += x[0]; g['vp'] += x[1]
-                    g['a'] = x[2] if g['a'] is None else min(g['a'], x[2])
-                    g['b'] = x[3] if g['b'] is None else max(g['b'], x[3])
+                    if x[2] > 0 and 0 <= x[3] - x[2] <= 16 * 3600e3:      # WMS 偶尔没记下开始时间；件数照算，时间不用
+                        g['a'] = x[2] if g['a'] is None else min(g['a'], x[2])
+                        g['b'] = x[3] if g['b'] is None else max(g['b'], x[3])
         for ps in (shelves.get(d) or {}).values():
             for n, x in ps.items():
                 n = re.sub(r'\s+', '', n)
@@ -533,7 +545,7 @@ def apply_wms(j, t):
     last = max([d for d in tasks if d <= limit and tasks[d]], default=status().get('WMS数据到', ''))
     stamp(最近对账=t.isoformat(timespec='seconds'), WMS数据到=last, WMS缺=wait)
     problem('wms')
-    problem('wms-old', 'WMS 看板自己已经 %d 小时没有更新了（最后更新 %s），作业量可能不是最新' % (age, made) if age is not None and age > 26 else '读不到 WMS 看板的更新时间，看板可能改版了' if age is None else None)
+    problem('wms-old', sick or 'WMS 看板自己已经 %d 小时没有更新了（最后更新 %s），作业量可能不是最新' % (age, made) if sick or (age is not None and age > 26) else '读不到 WMS 看板的更新时间，看板可能改版了' if age is None else None)
     problem('wms-kind', 'WMS 出现了新的作业类型 %s，还没有算进作业量' % '、'.join(sorted(odd)) if odd else None)
     problem('wms-lack', 'WMS 里有 %d 条以前有的记录不见了：%s。看板先保留原来的数字，明天还没有就以 WMS 为准' % (len(wait), '、'.join(k.replace('|', ' ') for k in sorted(wait))) if wait else None)
     print('WMS 已更新到', limit, '共', len(rows), '条，数字变小', len(less), '条，不见了', len(lack), '条')

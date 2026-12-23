@@ -351,6 +351,7 @@ dash.calc('days', {
       const flags = [];
       let h = paid != null ? paid : work;
       if (r['来源'] === '组长填写') { flags.push(String(r['日期']) > wmsEnd ? 'WMS 还没更新到这一天，按组长填写的效率指标算' : inWms.has(r['姓名']) ? 'WMS 里这一天没有记录，按组长填写的效率指标算' : 'WMS 里没有这个人的作业记录，按组长填写的效率指标算'); }
+      else if (on == null && pt + vt) flags.push('WMS 没有记下作业时长，按排班工时算');
       else if (on == null) { flags.push('只有上架记录，没有系统作业时长'); h = null; }
       else if (on < 2) { flags.push('系统作业不足 2 小时，不计完成率'); h = null; }
       else if (paid != null) {
