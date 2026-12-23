@@ -232,7 +232,7 @@
         <tr><th>异常日</th><td>系统作业时长和打卡工时差得多，或平均每单件数特别少的日子，在每日明细里标出</td></tr>
         <tr><th>考勤覆盖</th><td>考勤表开始之前和之后的日子，没有打卡不算「无打卡记录」，日历上不标白点</td></tr>
         <tr><th>录入规则</th><td>同一天的多条评定，按表格里的先后，后面的算最新；同一天交了两次问卷，作业量只用最后一次；日期填成未来的不参与统计；效率指标里的「30单」这类写法会自动取数字；以上情况都会在下面的「数据检查」里提示</td></tr>
-        <tr><th>自动对账</th><td>每天把组长填的数和 WMS 比一次，相差超过 5%、WMS 查不到、名字很像、派遣会社没填等，都会列在「数据检查」里；考勤只在有异常时才需要查</td></tr>
+        <tr><th>自动对账</th><td>每天把组长填的数和 WMS 比一次，相差超过 5%、WMS 查不到、名字很像、派遣会社没填等，都会列在「数据检查」里；核实过的不再提醒。考勤只用来核对出勤时间</td></tr>
         <tr><th>已知局限</th><td>WMS 只记录系统里的作业，分货、打货、扫货架等工作不会算进去，这类人的完成率会偏低，需要结合组长评语看</td></tr>
         <tr><th>特殊处理</th><td>考勤里的「隋文環」「陈磊3076」分别对应隋文环、陈磊；方亨林、吴晓茹 12 月 18 日是补录脸，按 14:00 上班算；张灿、王鑫然的组长评定里没有填班次，排班按实际出勤推算后记在人员表里</td></tr>
       </tbody>
@@ -256,6 +256,8 @@ window.NV = {
   order: { 不达标: 0, 继续观察: 1, 未评定: 2, 表现良好: 3 },
   cls: { 不达标: 'bad', 继续观察: 'warn', 表现良好: 'ok', 未评定: 'none' },
   // 组别归类：增值D/增值E → 增值；拣货上架组 → 拣货；发货、签收、拍照等保持原名
+  // 某个人某一天按什么时间上班：取那天或之前最近一次评定填的时间段；更早的日子用第一次填的
+  slot: (p, d) => { const t = (p && p['时段表']) || [], x = t.filter((v) => v.d <= String(d)).pop() || t[0]; return x || { a: (p && p['上班']) || '10:00', b: (p && p['下班']) || '19:00', win: +(p && p['排班时长']) || 9, work: +(p && p['工作时长']) || 8 }; },
   grp: (g) => { const t = String(g == null ? '' : g).trim(); return !t ? '' : t.includes('增值') ? '增值' : /拣货|上架/.test(t) ? '拣货' : t.replace(/组$/, ''); },
   // 去向：点了之后移到单独的分组，之后的评定和数据不再更新
   done: ['已留用', '已优化'],
@@ -264,7 +266,7 @@ window.NV = {
 dash.calc('roster', {
   inputs: ['people', 'evals'],
   title: '人员名单与排班',
-  description: '名单 = 人员表 + 组长评定里出现过的所有人。上下班时间优先取这个人最近一次组长评定里的「工作时间段」，没有就用人员表；排班超过 5 小时的扣 1 小时午休算工作时长。',
+  description: '名单 = 人员表 + 组长评定里出现过的所有人。上下班时间取组长评定里的「工作时间段」，每一天用当天或之前最近一次填的，没有就用人员表；排班超过 5 小时的扣 1 小时午休算工作时长。',
   fn: (people, evals) => {
     const nm = (v) => String(v == null ? '' : v).trim();
     const P = new Map(people.map((p) => [nm(p['姓名']), p]));
@@ -273,18 +275,21 @@ dash.calc('roster', {
       const p = P.get(n) || {};
       const ev = evals.filter((e) => nm(e['姓名']) === n).sort((a, b) => NV.cmp(String(a['评定日期']), String(b['评定日期'])));
       const last = ev[ev.length - 1];
-      const tSrc = ev.filter((e) => nm(e['工作时间段'])).pop();
       // 「10点-19点」「10:30-19:00」「10点半～19点」都能认出来
       const tm = (t) => { const x = String(t).match(/(\d{1,2})(?:[:：](\d{2})|点半|点(\d{1,2})分?)?/); return x ? +x[1] * 60 + (x[2] ? +x[2] : x[0].includes('半') ? 30 : x[3] ? +x[3] : 0) : null; };
-      const parts = tSrc ? String(tSrc['工作时间段']).split(/[-–—~～至到]/).map(tm).filter((v) => v != null) : [];
       const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-      const okT = parts.length >= 2 && parts[1] > parts[0];
-      let a = okT ? hm(parts[0]) : p['上班'], b = okT ? hm(parts[1]) : p['下班'];
+      const net = (w) => (w > 5 ? w - 1 : w);
+      const slots = ev.map((e) => {
+        const q = nm(e['工作时间段']) ? String(e['工作时间段']).split(/[-–—~～至到]/).map(tm).filter((v) => v != null) : [];
+        return q.length >= 2 && q[1] > q[0] ? { d: String(e['评定日期']), a: hm(q[0]), b: hm(q[1]), win: (q[1] - q[0]) / 60, work: net((q[1] - q[0]) / 60) } : null;
+      }).filter(Boolean);
+      const lastS = slots[slots.length - 1], okT = !!lastS;
+      let a = okT ? lastS.a : p['上班'], b = okT ? lastS.b : p['下班'];
       if (tm(a) == null || tm(b) == null || tm(b) <= tm(a)) { a = '10:00'; b = '19:00'; }
       const win = (tm(b) - tm(a)) / 60;
       const m = okT;
       const grp = p['所在组'] || (last ? NV.grp(last['组别']) : '');
-      return { 姓名: n, 所在组: grp, 上班: a, 下班: b, 排班时长: win, 工作时长: win > 5 ? win - 1 : win, 排班星期: nm(p['排班星期']) || nm((ev.filter((e) => nm(e['班次'])).pop() || {})['班次']), 派遣会社: nm(p['派遣会社']), 状态: NV.done.includes(nm(p['状态'])) ? nm(p['状态']) : '', 状态日期: NV.done.includes(nm(p['状态'])) && NV.isDate(p['状态日期']) ? String(p['状态日期']) : '', 说明: nm(p['说明']), 时间来源: m ? '组长评定' : p['上班'] ? '人员表' : '默认 10:00–19:00' };
+      return { 姓名: n, 所在组: grp, 上班: a, 下班: b, 排班时长: win, 工作时长: net(win), 时段表: slots, 排班星期: nm(p['排班星期']) || nm((ev.filter((e) => nm(e['班次'])).pop() || {})['班次']), 派遣会社: nm(p['派遣会社']), 状态: NV.done.includes(nm(p['状态'])) ? nm(p['状态']) : '', 状态日期: NV.done.includes(nm(p['状态'])) && NV.isDate(p['状态日期']) ? String(p['状态日期']) : '', 说明: nm(p['说明']), 时间来源: m ? '组长评定' : p['上班'] ? '人员表' : '默认 10:00–19:00' };
     });
   },
 });
@@ -322,7 +327,7 @@ dash.calc('days', {
       if (!r['主要作业']) r['主要作业'] = pp && pp >= vp ? '拣货' : vt ? '增值' : '上架';
       if (!r['星期']) r['星期'] = wdn[new Date(r['日期'] + 'T00:00:00Z').getUTCDay()];
       const p = P.get(r['姓名']) || {};
-      const win = +p['排班时长'] || 9, work = +p['工作时长'] || 8, lunch = win - work;
+      const sl = NV.slot(p, r['日期']), win = sl.win, work = sl.work, lunch = win - work;
       const on = r['在岗时长'] === '' || r['在岗时长'] == null ? null : +r['在岗时长'];
       const a = A.get(r['姓名'] + '|' + r['日期']);
       const paid = a && a['实工时'] !== '' && a['实工时'] != null ? +a['实工时'] : null;
@@ -349,10 +354,10 @@ dash.calc('days', {
   },
 });
 dash.calc('qa', {
-  inputs: ['daily', 'att', 'evals', 'roster', 'cards'],
+  inputs: ['daily', 'att', 'evals', 'roster', 'cards', 'checked'],
   title: '数据检查',
   description: '每次更新数据后自动检查：名字对不上、重复记录（含重复评语、同一天重复交问卷）、日期格式和未来日期、效率指标不是数字或小于 5、未知的综合评定、在岗时长异常、在职但本月没有任何记录、缺排班时间或派遣会社；并自动对账：组长填的数和 WMS 不一致、有评定但 WMS 查不到、名字相似、已优化的人又有新记录、本周有作业但没有评定。',
-  fn: (daily, att, evals, roster, cards) => {
+  fn: (daily, att, evals, roster, cards, checked) => {
     const nm = (v) => String(v == null ? '' : v).trim();
     const out = [], R = new Set(roster.map((p) => p['姓名'])), okDate = (d) => /^\d{4}-\d\d-\d\d$/.test(String(d));
     const push = (level, text, alert) => out.push({ 级别: level, 内容: text, 提醒: !!alert || level === '需处理' });
@@ -401,8 +406,10 @@ dash.calc('qa', {
     const from = back(T, 14), cutM = new Map(roster.map((p) => [p['姓名'], p['状态日期'] || '9999']));
     const lastE = new Map();
     evals.forEach((e) => { const d = String(e['评定日期']); if (nm(e['来源']) !== '补录' && okDate(d) && d >= from && d < T && d <= wEnd && d <= (cutM.get(nm(e['姓名'])) || '9999')) lastE.set(nm(e['姓名']) + '|' + d, e); });
+    const ok1 = new Set((checked || []).map((r) => nm(r['姓名']) + '|' + r['日期']));   // 已人工核实的，不再提醒
     const diff = [], miss = [];
     for (const [k, e] of lastE) {
+      if (ok1.has(k)) continue;
       const g = NV.grp(e['组别']), n = NV.num(e['效率指标']);
       if (!['增值', '拣货'].includes(g) || n == null || n < 5) continue;
       const w0 = D2.get(k), w = w0 ? +(g === '增值' ? w0['增值任务'] : w0['拣货包裹']) || 0 : null;
@@ -411,13 +418,13 @@ dash.calc('qa', {
       else if (Math.abs(w - n) > Math.max(1, n * 0.05)) diff.push(who + '（组长填 ' + n + '，WMS ' + w + '）');
     }
     if (diff.length) push('提示', '组长填的数和 WMS 对不上，看板按 WMS 算：' + diff.join('、'), true);
-    if (miss.length) push('提示', '有评定，但 WMS 查不到作业（名字写错、用了别人的账号，或做系统外的活），需要时查一下考勤：' + miss.join('、'), true);
+    if (miss.length) push('提示', '有评定，但 WMS 查不到作业（可能是名字写错、用了别人的账号，或做系统外的活），看板先按组长填的算：' + miss.join('、'), true);
     // 名字很像：同姓、字数相同、只差一个字（三个字以上才查，两个字的名字太容易误报）
     const nmL = roster.map((p) => p['姓名']), like = [];
     nmL.forEach((x, i) => nmL.slice(i + 1).forEach((y2) => { if (x.length >= 3 && x.length === y2.length && x[0] === y2[0] && [...x].filter((c, j) => c !== y2[j]).length === 1) like.push(x + ' / ' + y2); }));
     if (like.length) push('提示', '名字很像，可能是同一个人写错了：' + like.join('、'), true);
     // 已留用、已优化的人又有新记录
-    const again = [...new Set([...daily.map((r) => [nm(r['姓名']), String(r['日期'])]), ...evals.map((e) => [nm(e['姓名']), String(e['评定日期'])])].filter(([n, d]) => d <= T && d > (cutM.get(n) || '9999')).map(([n]) => n))];
+    const again = [...new Set([...daily.map((r) => [nm(r['姓名']), String(r['日期'])]), ...evals.map((e) => [nm(e['姓名']), String(e['评定日期'])])].filter(([n, d]) => d <= T && d > (cutM.get(n) || '9999') && !ok1.has(n + '|' + d)).map(([n]) => n))];
     const goneAgain = again.filter((n) => (roster.find((p) => p['姓名'] === n) || {})['状态'] === '已优化');
     if (goneAgain.length) push('提示', '标了「已优化」之后又有新的作业或评定（没有算进看板）：' + goneAgain.join('、'), true);
     // 本周（周五到周四）有作业、但一次评定都没有的人
@@ -505,12 +512,12 @@ dash.calc('cards', {
         const plan = src ? parseDays(src['班次']) : myEv.some((e) => e['班次']) ? null : parseDays(p['排班星期']);
         const w = byDate.get(iso), ar = aByDate.get(iso);
         const amt = w ? (w['主要作业'] === '拣货' ? (+w['拣货包裹'] || 0) + '件' : w['主要作业'] === '增值' ? (+w['增值任务'] || 0) + '单' : '上架') : '';
-        const ot = ar ? Math.max(+ar['加班'] || 0, (ar['实工时'] === '' || ar['实工时'] == null ? 0 : +ar['实工时']) - p['工作时长']) : 0;
+        const ot = ar ? Math.max(+ar['加班'] || 0, (ar['实工时'] === '' || ar['实工时'] == null ? 0 : +ar['实工时']) - NV.slot(p, iso).work) : 0;
         month.push({ 日期: iso, 星期: wd, 来了: came.has(iso), 打卡: attSet.has(iso), 有考勤: iso >= attStart && iso <= attEnd, 排班: !!(plan && plan.has(cn[wd])) && !(cut && iso > mEnd), 量: amt, 未到: iso > mEnd, 加班: Math.round(Math.max(0, ot) * 100) / 100, 下班打卡: ar ? nm(ar['下班打卡']) : '' });
       }
       // 只给这个月有任何记录的人出一行；最新月份所有在职的人都出一行
       if (MON !== END.slice(0, 7) && !came.size && !myEv.some((e) => inMon(e['评定日期']))) continue;
-      const ah = +String(p['上班']).slice(0, 2), bh = +String(p['下班']).slice(0, 2);
+      const sl = NV.slot(p, mEnd), ah = +String(sl.a).slice(0, 2), bh = +String(sl.b).slice(0, 2);
       out.push({
         姓名: name,
         月键: MON,
@@ -520,7 +527,7 @@ dash.calc('cards', {
         最新月: MON === END.slice(0, 7),
         当前组: (runs.length ? runs[runs.length - 1].g : p['所在组'] || '未知') + '组',
         班型: ah >= 12 ? '下午班' : bh <= 14 ? '上午班' : '全天班',
-        时段: p['上班'] + '–' + p['下班'],
+        时段: sl.a + '–' + sl.b,
         派遣会社: co || '未知',
         去向: p['状态'],
         去向日期: cut,

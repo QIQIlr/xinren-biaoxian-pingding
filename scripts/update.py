@@ -268,6 +268,7 @@ def build(out=None):
         'people': dump_csv(people, list(people[0])),
         'evals': dump_csv(merged_evals(), EVAL_F),
         'att': open(os.path.join(DATA, 'att.csv'), encoding='utf-8-sig').read(),
+        'checked': dump_csv(read_csv('checked.csv'), ['姓名', '日期', '说明']),   # 已经人工核实、不用再提醒的
     }
     s = rd('index.html').replace('<meta name="dash-one-writer">\n', '').replace('<meta name="dash-form" content="dashboard">\n', '')
     # 评语里就算写了 </script> 也不会弄坏网页
