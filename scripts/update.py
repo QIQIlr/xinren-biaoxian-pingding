@@ -87,6 +87,8 @@ def on_event():
         return set_status(flat(p.get('name')), flat(p.get('status')), to_date(p.get('date')))
     rid = flat(p.get('rid'))
     if not re.fullmatch(r'[A-Za-z0-9_-]{3,64}', rid):
+        raw = (ev.get('client_payload') or {}).get('q')
+        print('收到的结构：', type(raw).__name__, len(raw) if isinstance(raw, (str, list)) else '', repr(raw[:24]) if isinstance(raw, str) else '', sorted(p))
         sys.exit('这条推送没有正确的记录编号，已忽略')
     path = os.path.join(FEISHU, rid + '.json')
     if kind == 'eval-delete':
