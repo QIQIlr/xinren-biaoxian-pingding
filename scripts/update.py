@@ -165,6 +165,8 @@ def wms():
     url = os.environ.get('WMS_URL', '').strip()
     if not url:
         return print('还没有设置 WMS 地址，跳过对账')
+    if 'api.php' not in url:                    # 直接粘贴看板网址也可以，自动换成取数地址
+        url = urllib.parse.urljoin(url if '://' in url else 'http://' + url, '/api.php?action=data')
     err = None
     for i in range(3):
         try:
