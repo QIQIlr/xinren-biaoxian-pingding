@@ -1,0 +1,855 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<style>
+/* =====================================================================
+   瑞江仓 新人表现评定 · 样式表（一套规则，没有互相覆盖）
+   原则：
+   1. 有文字的盒子不设固定高度，只设最小高度，内容多了盒子自己长高，永远不会切字
+   2. 字号固定，不随窗口高度缩放；只有日历这一列的宽度随窗口高度变化，用来尽量一屏放下
+   3. 日历格子高度至少是宽度的 0.8 倍，不会被压扁
+   ===================================================================== */
+.nv{
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;
+  --t-cap:13px;--t-body:15px;--t-h:17px;--t-title:26px;
+  --r-sm:6px;--r-md:10px;--r-lg:14px;
+  --line:var(--color-border-line);--fg:var(--color-fg);--muted:var(--color-fg-muted);
+  --panel:var(--color-panel);--bg:var(--color-bg);
+  --bad:var(--color-bad);--warn:var(--color-warn);--ok:var(--color-ok);
+  --ring:0 0 0 2px var(--color-bg),0 0 0 4px var(--color-fg);
+  --ease-out:cubic-bezier(0.23,1,0.32,1);
+  /* 日历列宽：窗口越矮越窄（保证一屏），但不小于 420px、不大于 600px，也不超过卡片的一半 */
+  --calw:min(50%,clamp(420px,calc((100dvh - 380px) * 1.4),600px));
+  container-type:inline-size;display:flex;flex-direction:column;gap:var(--s5);
+  font-size:var(--t-body);line-height:1.6;color:var(--fg)}
+.nv *,.nv *::before,.nv *::after{box-sizing:border-box}
+.nv button,.nv select,.nv summary{cursor:pointer}
+.nv button,.nv summary{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.nv button:focus-visible,.nv select:focus-visible,.nv summary:focus-visible{outline:none;box-shadow:var(--ring);border-radius:var(--r-sm)}
+.c-bad{color:var(--bad)}.c-warn{color:var(--warn)}.c-ok{color:var(--ok)}.c-none{color:var(--muted)}
+.nv-ico{width:14px;height:14px;flex:none;vertical-align:-2px}
+.nv-sub{color:var(--muted);font-size:var(--t-cap);line-height:1.6;margin:0}
+
+/* ---------- 页头 ---------- */
+.nv-title{font-family:var(--font-anthropic-serif);font-weight:400;font-size:var(--t-title);line-height:1.3;margin:0}
+
+/* ---------- 布局：左侧名单 + 右侧详情 ---------- */
+.nv-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:var(--s5);align-items:start}
+.nv-nav{position:sticky;top:var(--s2);display:flex;flex-direction:column;gap:var(--s2);max-height:calc(100dvh - 16px);overflow:auto;padding-right:var(--s1)}
+.nv-nav .dash-select{width:100%;min-height:40px}
+.nv-group{margin-top:var(--s3)}
+.nv-group h3{font-size:var(--t-cap);font-weight:var(--cds-font-weight-medium);margin:0 0 var(--s1);padding:0 var(--s3);display:flex;align-items:center;gap:6px}
+.nv-name-btn{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;align-items:center;gap:var(--s2);width:100%;min-height:40px;padding:var(--s2) var(--s3);border-radius:var(--r-md);font-size:var(--t-body);line-height:1.4;
+  transition:background-color 150ms ease,transform 160ms var(--ease-out)}
+.nv-name-btn span{overflow-wrap:anywhere}
+.nv-name-btn small{flex:none;color:var(--muted);font-size:var(--t-cap)}
+.nv-name-btn[aria-pressed="true"]{background:var(--panel);box-shadow:inset 3px 0 0 var(--fg);font-weight:var(--cds-font-weight-medium)}
+.nv-done{margin-top:var(--s4);padding-top:var(--s2);border-top:1px solid var(--line)}
+.nv-done+.nv-done{margin-top:0;border-top:none;padding-top:0}
+.nv-done-btn{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:6px;width:100%;min-height:40px;padding:var(--s2) var(--s3);border-radius:var(--r-md);font-size:var(--t-cap);line-height:1.4;font-weight:var(--cds-font-weight-medium);color:var(--muted);
+  transition:background-color 150ms ease,color 150ms ease,transform 160ms var(--ease-out)}
+.nv-done-btn::after{content:"";margin-left:auto;width:6px;height:6px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg);transition:transform 200ms var(--ease-out)}
+.nv-done-btn[aria-expanded="true"]::after{transform:translateY(-2px) rotate(45deg)}
+.nv-name-btn:active,.nv-done-btn:active,.nv-act:active{transform:scale(0.97)}
+@media (hover:hover) and (pointer:fine){
+  .nv-name-btn:hover{background:var(--panel)}
+  .nv-done-btn:hover{background:var(--panel);color:var(--fg)}
+  .nv-act:hover{border-color:var(--muted);background:var(--bg)}
+}
+.nv-main{min-width:0}
+
+/* ---------- 详情卡片 ---------- */
+.nv-card{background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--line);border-radius:var(--r-lg);display:flex;flex-direction:column}
+.nv-card.s-bad{border-top-color:var(--bad)}.nv-card.s-warn{border-top-color:var(--warn)}.nv-card.s-ok{border-top-color:var(--ok)}
+.nv-detail{padding:clamp(16px,2cqi,24px) clamp(16px,2.6cqi,36px);gap:20px}
+.nv-head{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--s3) var(--s4);padding-bottom:var(--s4);border-bottom:1px solid var(--line)}
+.nv-head>div{min-width:0}
+.nv-name{font-family:var(--font-anthropic-serif);font-weight:400;font-size:var(--t-title);line-height:1.3;margin:0 0 var(--s1);overflow-wrap:anywhere}
+.nv-meta{font-size:var(--t-body);color:var(--muted);line-height:1.7;overflow-wrap:anywhere}
+.nv-meta b{color:var(--fg);font-weight:var(--cds-font-weight-medium)}
+.nv-meta-sm{font-size:var(--t-cap);line-height:1.6;margin-top:2px}
+.nv-badge{flex:none;display:inline-flex;align-items:center;gap:6px;font-size:var(--t-body);line-height:1.4;font-weight:var(--cds-font-weight-medium);padding:6px 14px;border-radius:999px;white-space:nowrap;border:1px solid currentColor;background:color-mix(in srgb,currentColor 10%,transparent)}
+.nv-cols{display:grid;grid-template-columns:minmax(0,1fr) var(--calw);gap:clamp(24px,3cqi,48px);align-items:start}
+.nv-col{display:flex;flex-direction:column;gap:20px;min-width:0}
+.nv-h{font-size:var(--t-h);font-weight:var(--cds-font-weight-medium);line-height:1.4;margin:0 0 var(--s3)}
+
+/* 右上角：状态 + 管理按钮 */
+.nv-side{display:flex;flex-direction:column;align-items:flex-end;gap:var(--s2);max-width:100%}
+.nv-acts{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--s2);font-size:var(--t-cap);line-height:1.5}
+.nv-act{all:unset;box-sizing:border-box;min-height:36px;display:inline-flex;align-items:center;padding:6px 14px;border-radius:999px;border:1px solid var(--line);font-size:var(--t-cap);line-height:1.4;transition:background-color 150ms ease,border-color 150ms ease,transform 160ms var(--ease-out)}
+.nv-act.go{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+.nv-act[disabled]{opacity:.5;pointer-events:none}
+
+/* 组长评定 */
+.nv-quote{margin:0;max-width:68ch;padding:var(--s3) var(--s4);border-left:3px solid var(--line);background:var(--bg);border-radius:0 var(--r-md) var(--r-md) 0;font-size:var(--t-body);line-height:1.75;overflow-wrap:anywhere}
+.nv-quote .who{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;font-size:var(--t-cap);line-height:1.5;color:var(--muted);margin-bottom:var(--s1)}
+.nv-quote .who b{display:inline-flex;align-items:center;gap:4px}
+.nv-quote .who .sep{white-space:nowrap}
+.nv-stack{display:flex;flex-direction:column;gap:var(--s2);margin-top:var(--s2)}
+
+/* 折叠区（历史评定、每日明细、底部面板） */
+.nv details>summary{list-style:none;display:flex;align-items:center;gap:10px}
+.nv details>summary::-webkit-details-marker{display:none}
+.nv details>summary::before{content:"";flex:none;width:7px;height:7px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:translateY(-2px) rotate(-45deg);transition:transform 200ms var(--ease-out)}
+.nv details[open]>summary::before{transform:translateY(-3px) rotate(45deg)}
+.nv-detail details{margin-top:var(--s2)}
+.nv-detail details>summary{font-size:var(--t-body);line-height:1.5;color:var(--muted);padding:var(--s1) 0;min-height:32px}
+@media (hover:hover) and (pointer:fine){.nv-detail details>summary:hover{color:var(--fg)}}
+@supports (interpolate-size: allow-keywords){
+  .nv{interpolate-size:allow-keywords}
+  .nv details::details-content{block-size:0;opacity:0;overflow:clip;transition:block-size 240ms var(--ease-out),opacity 200ms ease,content-visibility 240ms allow-discrete}
+  .nv details[open]::details-content{block-size:auto;opacity:1}
+}
+
+/* 试岗标准 */
+.nv-rate{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:var(--s3)}
+.nv-rate .nv-h{margin:0 var(--s2) 0 0}
+.nv-rate .big{font-family:var(--font-anthropic-serif);font-size:32px;line-height:1.2;font-variant-numeric:tabular-nums}
+.nv-spark{position:relative;width:100%;max-width:68ch;height:96px}
+.nv-spark svg{display:block}
+.nv-spark rect{transition:opacity 150ms ease}
+@media (hover:hover) and (pointer:fine){.nv-spark svg:hover rect{opacity:.45}.nv-spark svg:hover rect:hover{opacity:1}}
+.nv-hist{list-style:none;margin:var(--s2) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s2);font-size:var(--t-body);line-height:1.7}
+.nv-days{display:flex;flex-wrap:wrap;gap:6px}
+.nv-day{font-size:var(--t-cap);line-height:1.5;padding:3px 8px;border-radius:var(--r-sm);background:var(--bg);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.nv-day.flag{border-style:dashed;border-color:var(--warn)}
+.nv-tip{position:absolute;pointer-events:none;max-width:280px;background:var(--cds-surface-popover);border:var(--cds-border);box-shadow:var(--cds-shadow-popover);border-radius:var(--r-md);padding:6px 10px;font-size:var(--t-cap);line-height:1.5;z-index:5}
+
+/* 出勤月历：格子最小高度 = 宽度 × 0.8（不会被压扁），内容多了格子自己长高；数字字号跟着格子宽度走。
+   注意：不能用 aspect-ratio，网格里它会把格子锁死在这个比例、文字放不下时被切掉 */
+.nv-calbox{container:cal / inline-size}
+.nv-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.nv-cal .hd{text-align:center;font-size:var(--t-cap);line-height:1.5;color:var(--muted);padding-bottom:4px}
+.nv-cal .hd.we{color:var(--bad)}
+.nv-cd{position:relative;min-height:calc((100cqi - 36px) / 7 * 0.8);border-radius:var(--r-md);padding:6px 7px;display:flex;flex-direction:column;justify-content:space-between;gap:2px;
+  font-variant-numeric:tabular-nums;border:1px solid var(--line);background:transparent;min-width:0}
+.nv-cd .d{flex:none;font-size:clamp(11px,calc((100cqi - 36px) / 7 / 5.5),13px);line-height:1.3;color:var(--muted)}
+.nv-cd .q{flex:none;font-size:clamp(12px,calc((100cqi - 36px) / 7 / 4),16px);line-height:1.3;font-weight:var(--cds-font-weight-medium)}
+/* 数字本身绝不折断；空间实在不够时（浏览器字号调得很大），单位「件/单」才换到下一行，格子跟着长高 */
+.nv-cd .q .n,.nv-cd .q .u{white-space:nowrap}
+.nv-cd .q .u{display:inline-block}
+.nv-cd .q.long{font-size:clamp(10px,calc((100cqi - 36px) / 7 / 5.2),13px);letter-spacing:-.02em}
+.nv-cd.came{color:#fff;border-color:transparent}
+.nv-cd.came .d{color:rgba(255,255,255,.88)}
+.nv-cd.plan{border:1.5px dashed var(--muted)}
+.nv-cd.came.plan{border-color:transparent}
+.nv-cd.future{opacity:.5}
+.nv-cd .nc{position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.nv-cd.empty{visibility:hidden;border:none}
+.nv-cd.otd{box-shadow:inset 0 -5px 0 var(--warn);padding-bottom:10px}
+@container cal (max-width: 360px){
+  .nv-cal{gap:4px}
+  .nv-cd{padding:4px 3px;border-radius:var(--r-sm)}
+  .nv-cd .q{letter-spacing:-.03em}
+  .nv-cd .q .u{display:none}
+  .nv-cd .nc{top:4px;right:4px;width:6px;height:6px}
+}
+.nv-legend{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);font-size:var(--t-cap);line-height:1.5;color:var(--muted);margin-top:var(--s3)}
+.nv-legend span{display:inline-flex;align-items:center;gap:6px}
+.nv-note{margin-top:var(--s3);max-width:60ch}
+.nv-legend em{display:inline-block;flex:none;position:relative;width:14px;height:12px;border-radius:3px}
+
+/* ---------- 底部：统计口径 / 数据检查 ---------- */
+.nv-panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--s4) var(--s5)}
+.nv-panel>summary{font-size:var(--t-h);line-height:1.5;font-weight:var(--cds-font-weight-medium)}
+.nv-panel[open]>summary{margin-bottom:var(--s3)}
+.nv-panel>summary>span{display:inline-flex;align-items:center;gap:8px}
+.nv-rules-tbl{width:100%;border-collapse:collapse;font-size:var(--t-body);line-height:1.7}
+.nv-rules-tbl th{width:7.5em;text-align:left;vertical-align:top;font-weight:var(--cds-font-weight-medium);padding:var(--s3) var(--s4) var(--s3) 0;white-space:nowrap}
+.nv-rules-tbl td{color:var(--muted);padding:var(--s3) 0;overflow-wrap:anywhere}
+.nv-rules-tbl tr+tr th,.nv-rules-tbl tr+tr td{border-top:1px solid var(--line)}
+.nv-qa{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s2);font-size:var(--t-body);line-height:1.6}
+.nv-qa li{display:flex;gap:var(--s2);align-items:flex-start}
+.nv-qa .nv-ico{margin-top:4px}
+
+/* ---------- 动效 ---------- */
+@keyframes nv-enter{from{opacity:0;transform:translateY(6px)}}
+.nv-enter{animation:nv-enter 220ms var(--ease-out)}
+@media (prefers-reduced-motion: reduce){
+  .nv *{transition-property:opacity,background-color,color,border-color!important}
+  .nv-name-btn:active,.nv-done-btn:active,.nv-act:active{transform:none}
+  @keyframes nv-enter{from{opacity:0}}
+  .nv details>summary::before{transition:none}
+}
+
+/* ---------- 中等宽度：日历放到评语下面 ---------- */
+@container (max-width: 1000px){
+  .nv-cols{grid-template-columns:minmax(0,1fr)}
+  .nv-cols>.nv-col:last-child{max-width:600px}
+}
+/* ---------- 手机 ---------- */
+@container (max-width: 720px){
+  .nv{gap:var(--s4)}
+  .nv-layout{grid-template-columns:minmax(0,1fr);gap:var(--s4)}
+  .nv-nav{position:static;max-height:none;padding:0}
+  .nv-nav [data-draw="nav"]{display:flex;flex-wrap:wrap;gap:6px}
+  .nv-group{margin-top:0;display:contents}
+  .nv-group h3{display:none}
+  .nv-name-btn{width:auto;border:1px solid var(--line)}
+  .nv-done{margin-top:0;padding-top:0;border-top:none}
+  .nv-done-btn{width:auto;border:1px dashed var(--line)}
+  .nv-side{align-items:flex-start}
+  .nv-panel{padding:var(--s3) var(--s4)}
+  .nv-rules-tbl th{width:auto;white-space:normal;padding-right:var(--s3)}
+}
+</style>
+
+<div class="nv">
+  <header id="hdr">
+    <h1 class="nv-title">瑞江仓 新人表现评定</h1>
+  </header>
+
+  <div class="nv-layout">
+    <nav class="nv-nav" id="nav" aria-label="新人名单">
+      <select class="dash-select" data-draw="mon" aria-label="选择月份" data-source="cards"></select>
+      <select class="dash-select" data-draw="grp" aria-label="按组筛选" data-source="cards"></select>
+      <select class="dash-select" data-draw="co" aria-label="按派遣会社筛选" data-source="cards"></select>
+      <div data-draw="nav" data-source="cards"></div>
+    </nav>
+    <section class="nv-main" id="detail" aria-label="人员详情">
+      <div data-draw="detail" data-source="cards days evals notes"></div>
+    </section>
+  </div>
+
+  <details class="nv-panel" id="howto">
+    <summary>统计口径</summary>
+    <table class="nv-rules-tbl">
+      <tbody>
+        <tr><th>数据来源</th><td>组长评定：新人表现评定问卷的「评定结果」表<br>作业量：WMS 看板「绩效」个人查询（每天的件数、单数、作业时长、组别）<br>出勤：考勤表的上下班打卡和实工时</td></tr>
+        <tr><th>统计期间</th><td data-draw="period" data-source="days att evals"></td></tr>
+        <tr><th>组长评语</th><td>问卷里的评定和单独补录的评语都按日期列出，默认显示最新一条；左边名单的分类看最新一条带「综合评定」的评定（问卷、补录都算）</td></tr>
+        <tr><th>去留判断</th><td>以组长的综合评定为准；完成率和出勤只作参考</td></tr>
+        <tr><th>出勤</th><td>打卡记录、WMS 作业记录、组长评定，三样中任何一样有记录就算当天出勤；不在排班里但来了也算</td></tr>
+        <tr><th>排班</th><td>以组长评定里填的班次为准，从交评定的那一周开始生效；和实际出勤对不上时，以实际出勤为准</td></tr>
+        <tr><th>完成率</th><td>拣货组看包裹数（全天班 450 件），增值组看任务数（全天班 50 单），和试岗标准比；标准按排班工时算，迟到、早退不降低标准；不到排班工时 65% 的算半天，按实际工时折算；加班按实际工时往上折算；下午班等短班次按排班时长折算；同一天两组都做的合并计算；系统作业不足 2 小时的日子不计</td></tr>
+        <tr><th>月份</th><td>左上角可以切换月份，默认显示最新的月份；完成率、日历、趋势图和每日明细都只算所选月份；分类和组长评语看截至该月底的最新评定</td></tr>
+        <tr><th>已留用</th><td>通过考察、确定留下的人。移过去以后不再更新评定和数据，也不再催组长评定</td></tr>
+        <tr><th>已优化</th><td>公司已优化、不再来现场的人。移过去以后不再更新评定和数据；如果之后又有新记录，「数据检查」会提示</td></tr>
+        <tr><th>派遣会社</th><td>取考勤表里这个人最近一条记录的派遣公司，去掉前面的英文代码；考勤里没有的人用人员表里补充的派遣会社，都没有显示「未知」</td></tr>
+        <tr><th>班型</th><td>12 点以后上班算下午班，14 点以前下班算上午班，其余算全天班</td></tr>
+        <tr><th>加班</th><td>考勤表里的加班小时，或当天实工时超出排班工时的部分</td></tr>
+        <tr><th>调岗 / 支援</th><td>组别以当天 WMS 里主要做的作业为准；连续 2 天以上在另一个组算调岗，只去 1 天又回来算支援</td></tr>
+        <tr><th>补充作业量</th><td>组长交评定后先用「效率指标」；WMS 看板每天自动核对，某天 WMS 有这个人的记录就用 WMS，没有（还没更新、查不到或用了别人账号）就用效率指标；效率指标填 5 以下的（比如只做分货打货时填的 1）当作没有计件，不算进完成率</td></tr>
+        <tr><th>异常日</th><td>系统作业时长和打卡工时差得多，或平均每单件数特别少的日子，在每日明细里标出</td></tr>
+        <tr><th>考勤覆盖</th><td>考勤表开始之前和之后的日子，没有打卡不算「无打卡记录」，日历上不标白点</td></tr>
+        <tr><th>录入规则</th><td>同一天的多条评定，按表格里的先后，后面的算最新；同一天交了两次问卷，作业量只用最后一次；日期填成未来的不参与统计；效率指标里的「30单」这类写法会自动取数字；以上情况都会在下面的「数据检查」里提示</td></tr>
+        <tr><th>自动对账</th><td>每天把组长填的数和 WMS 比一次，相差超过 5%、WMS 查不到、名字很像、派遣会社没填等，都会列在「数据检查」里；考勤只在有异常时才需要查</td></tr>
+        <tr><th>已知局限</th><td>WMS 只记录系统里的作业，分货、打货、扫货架等工作不会算进去，这类人的完成率会偏低，需要结合组长评语看</td></tr>
+        <tr><th>特殊处理</th><td>考勤里的「隋文環」「陈磊3076」分别对应隋文环、陈磊；方亨林、吴晓茹 12 月 18 日是补录脸，按 14:00 上班算；张灿、王鑫然的组长评定里没有填班次，排班按实际出勤推算后记在人员表里</td></tr>
+      </tbody>
+    </table>
+  </details>
+  <details class="nv-panel" id="qa">
+    <summary><span data-draw="qa-sum" data-source="qa"></span></summary>
+    <ul class="nv-qa" data-draw="qa-list" data-source="qa"></ul>
+  </details>
+</div>
+
+<script>
+window.NV = {
+  // 排序比较：相等时返回 0，同一天的记录保持表格里的先后顺序（后面的算更新）
+  cmp: (a, b) => (a < b ? -1 : a > b ? 1 : 0),
+  // 从「30」「30单」「３０」这类写法里取数字；取不到返回 null
+  num: (v) => { if (v == null) return null; const m = String(v).replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).match(/-?\d+(\.\d+)?/); return m ? +m[0] : null; },
+  // 今天的日期（东京时间），用来挡住填错成未来的日期
+  today: () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10),
+  isDate: (d) => /^\d{4}-\d\d-\d\d$/.test(String(d)),
+  order: { 不达标: 0, 继续观察: 1, 未评定: 2, 表现良好: 3 },
+  cls: { 不达标: 'bad', 继续观察: 'warn', 表现良好: 'ok', 未评定: 'none' },
+  // 组别归类：增值D/增值E → 增值；拣货上架组 → 拣货；发货、签收、拍照等保持原名
+  grp: (g) => { const t = String(g == null ? '' : g).trim(); return !t ? '' : t.includes('增值') ? '增值' : /拣货|上架/.test(t) ? '拣货' : t.replace(/组$/, ''); },
+  // 去向：点了之后移到单独的分组，之后的评定和数据不再更新
+  done: ['已留用', '已优化'],
+  md: (d) => +String(d).slice(5, 7) + '/' + +String(d).slice(8),
+};
+dash.calc('roster', {
+  inputs: ['people', 'evals'],
+  title: '人员名单与排班',
+  description: '名单 = 人员表 + 组长评定里出现过的所有人。上下班时间优先取这个人最近一次组长评定里的「工作时间段」，没有就用人员表；排班超过 5 小时的扣 1 小时午休算工作时长。',
+  fn: (people, evals) => {
+    const nm = (v) => String(v == null ? '' : v).trim();
+    const P = new Map(people.map((p) => [nm(p['姓名']), p]));
+    const names = [...new Set([...people.map((p) => nm(p['姓名'])), ...evals.map((e) => nm(e['姓名']))])].filter(Boolean);
+    return names.map((n) => {
+      const p = P.get(n) || {};
+      const ev = evals.filter((e) => nm(e['姓名']) === n).sort((a, b) => NV.cmp(String(a['评定日期']), String(b['评定日期'])));
+      const last = ev[ev.length - 1];
+      const tSrc = ev.filter((e) => nm(e['工作时间段'])).pop();
+      // 「10点-19点」「10:30-19:00」「10点半～19点」都能认出来
+      const tm = (t) => { const x = String(t).match(/(\d{1,2})(?:[:：](\d{2})|点半|点(\d{1,2})分?)?/); return x ? +x[1] * 60 + (x[2] ? +x[2] : x[0].includes('半') ? 30 : x[3] ? +x[3] : 0) : null; };
+      const parts = tSrc ? String(tSrc['工作时间段']).split(/[-–—~～至到]/).map(tm).filter((v) => v != null) : [];
+      const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+      const okT = parts.length >= 2 && parts[1] > parts[0];
+      let a = okT ? hm(parts[0]) : p['上班'], b = okT ? hm(parts[1]) : p['下班'];
+      if (tm(a) == null || tm(b) == null || tm(b) <= tm(a)) { a = '10:00'; b = '19:00'; }
+      const win = (tm(b) - tm(a)) / 60;
+      const m = okT;
+      const grp = p['所在组'] || (last ? NV.grp(last['组别']) : '');
+      return { 姓名: n, 所在组: grp, 上班: a, 下班: b, 排班时长: win, 工作时长: win > 5 ? win - 1 : win, 排班星期: nm(p['排班星期']) || nm((ev.filter((e) => nm(e['班次'])).pop() || {})['班次']), 派遣会社: nm(p['派遣会社']), 状态: NV.done.includes(nm(p['状态'])) ? nm(p['状态']) : '', 状态日期: NV.done.includes(nm(p['状态'])) && NV.isDate(p['状态日期']) ? String(p['状态日期']) : '', 说明: nm(p['说明']), 时间来源: m ? '组长评定' : p['上班'] ? '人员表' : '默认 10:00–19:00' };
+    });
+  },
+});
+dash.calc('days', {
+  inputs: ['daily', 'roster', 'att', 'evals'],
+  title: '每日完成率与异常',
+  description: '每天的主要作业：拣货件数 ≥ 增值件数算拣货，否则有增值单数算增值，都没有算上架。工时：有考勤用实工时；没有考勤按排班工作时长，在岗明显短或长再按实际在岗时长。完成率 = 拣货件数 ÷（56.25 件/h × 工时）+ 增值单数 ÷（6.25 单/h × 工时）。工时按排班工作时长算（迟到、早退不降标准），实际不到排班 65% 的按实际工时（半天），加班按实际工时。作业量：当天 WMS 有记录用 WMS，没有就用组长评定的效率指标（5 以下不算计件）。系统作业比打卡工时少 1.5 小时以上、多 1 小时以上，或平均每单不到 2.5 件，标为异常；系统作业不足 2 小时或只有上架记录的日子不计完成率。',
+  fn: (daily0, roster, att, evals) => {
+    const P = new Map(roster.map((p) => [p['姓名'], p]));
+    // 同一个人同一天在 WMS 里如果出现两次，只留最后一条（数据检查里会提示）
+    const dmap = new Map();
+    for (const r of daily0) dmap.set(String(r['姓名']).trim() + '|' + r['日期'], r);
+    daily0 = [...dmap.values()];
+    const inWms = new Set(daily0.map((r) => String(r['姓名']).trim()));
+    const wmsDay = new Set(daily0.map((r) => String(r['姓名']).trim() + '|' + r['日期']));
+    const wmsEnd = daily0.map((r) => String(r['日期'])).sort().pop() || '';
+    // 作业量：当天 WMS 有记录用 WMS（每周校准），没有就用组长评定里的效率指标
+    // 同一个人同一天交了两次问卷，只用最后一次
+    const emap = new Map();
+    for (const e of evals) { const n = String(e['姓名']).trim(), d = String(e['评定日期']); if (String(e['来源'] || '').trim() !== '补录' && NV.isDate(d) && d <= NV.today() && NV.num(e['效率指标']) >= 5 && !wmsDay.has(n + '|' + d) && ['增值', '拣货'].includes(NV.grp(e['组别']))) emap.set(n + '|' + d, e); }
+    const extra = [...emap.values()].map((e) => {
+      const v = NV.grp(e['组别']) === '增值', n = NV.num(e['效率指标']);
+      return { 姓名: String(e['姓名']).trim(), 日期: String(e['评定日期']), 主要作业: v ? '增值' : '拣货', 拣货包裹: v ? 0 : n, 拣货任务: 0, 增值包裹: 0, 增值任务: v ? n : 0, 上架件数: 0, 在岗时长: '', 来源: '组长填写' };
+    });
+    // 已留用、已优化的人：点击那天之后的数据不再更新
+    const cutOf = (n) => (P.get(n) || {})['状态日期'] || '9999';
+    const daily = [...daily0, ...extra].filter((r) => String(r['日期']) <= cutOf(String(r['姓名']).trim()));
+    const A = new Map(att.map((a) => [String(a['姓名']).trim() + '|' + a['日期'], a]));
+    const attDates = att.map((a) => String(a['日期'])).sort(), attEnd = attDates[attDates.length - 1] || '', attStart = attDates[0] || '';
+    const num = (v) => (v === '' || v == null || isNaN(+v) ? 0 : +v);
+    const wdn = ['周日','周一','周二','周三','周四','周五','周六'];
+    return daily.map((r0) => {
+      const r = Object.assign({}, r0, { 姓名: String(r0['姓名']).trim() });
+      const pp = num(r['拣货包裹']), pt = num(r['拣货任务']), vp = num(r['增值包裹']), vt = num(r['增值任务']);
+      if (!r['主要作业']) r['主要作业'] = pp && pp >= vp ? '拣货' : vt ? '增值' : '上架';
+      if (!r['星期']) r['星期'] = wdn[new Date(r['日期'] + 'T00:00:00Z').getUTCDay()];
+      const p = P.get(r['姓名']) || {};
+      const win = +p['排班时长'] || 9, work = +p['工作时长'] || 8, lunch = win - work;
+      const on = r['在岗时长'] === '' || r['在岗时长'] == null ? null : +r['在岗时长'];
+      const a = A.get(r['姓名'] + '|' + r['日期']);
+      const paid = a && a['实工时'] !== '' && a['实工时'] != null ? +a['实工时'] : null;
+      const flags = [];
+      let h = paid != null ? paid : work;
+      if (r['来源'] === '组长填写') { flags.push(String(r['日期']) > wmsEnd ? 'WMS 还没更新到这一天，按组长填写的效率指标算' : inWms.has(r['姓名']) ? 'WMS 里这一天没有记录，按组长填写的效率指标算' : 'WMS 里没有这个人的作业记录，按组长填写的效率指标算'); }
+      else if (on == null) { flags.push('只有上架记录，没有系统作业时长'); h = null; }
+      else if (on < 2) { flags.push('系统作业不足 2 小时，不计完成率'); h = null; }
+      else if (paid != null) {
+        if (on < paid - 1.5) flags.push('系统作业时长比打卡工时少 ' + (paid - on).toFixed(1) + ' 小时');
+        else if (on > paid + 1 + (paid > 5 ? 1 : 0)) { h = Math.max(paid, Math.min(work, on - (on > 5 ? lunch : 0))); flags.push('系统作业时长比打卡工时多 ' + (on - paid).toFixed(1) + ' 小时，可能是补卡，按实际作业时长算'); }
+      } else {
+        if (String(r['日期']) <= attEnd && String(r['日期']) >= attStart) flags.push(a ? '漏打卡' : '没有打卡记录，按系统作业记录算出勤');
+        if (on < win - 1) { h = Math.max(0.5, on - (on > 5 ? lunch : 0)); flags.push('在岗比排班短 ' + (win - on).toFixed(1) + ' 小时'); }
+        else if (on > win + 0.75) { h = on - (on > 5 ? lunch : 0); flags.push('在岗比排班长 ' + (on - win).toFixed(1) + ' 小时'); }
+      }
+      // 标准按排班算：迟到、早退不降标准；不到排班 65% 的算半天，按实际工时折算；加班按实际工时往上折算
+      if (h != null && h <= work && h >= work * 0.65) h = work;
+      else if (h != null && h < work * 0.65) flags.push('只上了约 ' + h.toFixed(1) + ' 小时，按半天折算标准');
+      if (pt + vt >= 5 && (pp + vp) / (pt + vt) < 2.5) flags.push('平均每单只有 ' + ((pp + vp) / (pt + vt)).toFixed(1) + ' 件');
+      const rate = h ? Math.round((pp / (450 / 8 * h) + vt / (50 / 8 * h)) * 1000) / 10 : null;
+      return Object.assign(r, { 计算工时: h == null ? null : Math.round(h * 100) / 100, 达成率: rate, 异常: flags.join('；') });
+    });
+  },
+});
+dash.calc('qa', {
+  inputs: ['daily', 'att', 'evals', 'roster', 'cards'],
+  title: '数据检查',
+  description: '每次更新数据后自动检查：名字对不上、重复记录（含重复评语、同一天重复交问卷）、日期格式和未来日期、效率指标不是数字或小于 5、未知的综合评定、在岗时长异常、在职但本月没有任何记录、缺排班时间或派遣会社；并自动对账：组长填的数和 WMS 不一致、有评定但 WMS 查不到、名字相似、已优化的人又有新记录、本周有作业但没有评定。',
+  fn: (daily, att, evals, roster, cards) => {
+    const nm = (v) => String(v == null ? '' : v).trim();
+    const out = [], R = new Set(roster.map((p) => p['姓名'])), okDate = (d) => /^\d{4}-\d\d-\d\d$/.test(String(d));
+    const push = (level, text, alert) => out.push({ 级别: level, 内容: text, 提醒: !!alert || level === '需处理' });
+    const outside = (rows, key) => [...new Set(rows.map((r) => nm(r[key])).filter((n) => n && !R.has(n)))];
+    const w = outside(daily, '姓名'); if (w.length) push('需处理', 'WMS 数据里有名单外的人：' + w.join('、'));
+    const a = outside(att, '姓名'); if (a.length) push('需处理', '考勤里有名单外的人（可能是名字写法不同）：' + a.join('、'));
+    const dup = (rows, k1, k2, label) => { const seen = new Set(), d = new Set(); rows.forEach((r) => { const k = nm(r[k1]) + ' ' + r[k2]; if (seen.has(k)) d.add(k); seen.add(k); }); if (d.size) push('需处理', label + '有重复记录：' + [...d].join('、')); };
+    dup(daily, '姓名', '日期', 'WMS 数据'); dup(att, '姓名', '日期', '考勤');
+    const bad = [...daily.map((r) => r['日期']), ...att.map((r) => r['日期']), ...evals.map((r) => r['评定日期'])].filter((d) => !okDate(d));
+    if (bad.length) push('需处理', '有 ' + bad.length + ' 条记录的日期格式不对：' + [...new Set(bad)].slice(0, 5).join('、'));
+    const allowed = new Set(['不达标', '继续观察', '表现良好']);
+    const unk = [...new Set(evals.map((e) => nm(e['综合评定'])).filter((v) => v && !allowed.has(v)))];
+    if (unk.length) push('需处理', '组长评定里有无法识别的综合评定：' + unk.join('、') + '（只认不达标、继续观察、表现良好）');
+    const longOn = daily.filter((r) => r['在岗时长'] !== '' && r['在岗时长'] != null && (+r['在岗时长'] > 12 || +r['在岗时长'] < 0));
+    if (longOn.length) push('需处理', '系统作业时长超过 12 小时或为负数：' + longOn.map((r) => nm(r['姓名']) + ' ' + r['日期']).join('、'));
+    const de = new Set(), seenE = new Set();
+    evals.forEach((e) => { const k = nm(e['姓名']) + ' ' + e['评定日期'] + ' ' + nm(e['组长评语']).slice(0, 20); if (nm(e['组长评语']) && seenE.has(k)) de.add(nm(e['姓名']) + ' ' + e['评定日期']); seenE.add(k); });
+    if (de.size) push('需处理', '组长评定里有重复的评语：' + [...de].join('、'));
+    const T = NV.today();
+    const fut = [...daily.map((r) => [r['姓名'], r['日期']]), ...att.map((r) => [r['姓名'], r['日期']]), ...evals.map((r) => [r['姓名'], r['评定日期']])].filter(([, d]) => okDate(d) && String(d) > T);
+    if (fut.length) push('需处理', '有日期填成了未来（没有算进统计）：' + [...new Set(fut.map(([n, d]) => nm(n) + ' ' + d))].slice(0, 6).join('、'));
+    const badNum = evals.filter((e) => nm(e['效率指标']) && NV.num(e['效率指标']) == null);
+    if (badNum.length) push('需处理', '效率指标不是数字，没有算进作业量：' + badNum.map((e) => nm(e['姓名']) + ' ' + e['评定日期'] + '「' + nm(e['效率指标']) + '」').join('、'));
+    const twice = new Map();
+    evals.forEach((e) => { if (nm(e['来源']) !== '补录' && NV.num(e['效率指标']) >= 5) { const k = nm(e['姓名']) + ' ' + e['评定日期']; twice.set(k, (twice.get(k) || 0) + 1); } });
+    const tw = [...twice].filter(([, c]) => c > 1).map(([k]) => k);
+    if (tw.length) push('提示', '同一天交了不止一次问卷，作业量只用最后一次：' + tw.join('、'));
+    const low = evals.filter((e) => nm(e['来源']) !== '补录' && NV.num(e['效率指标']) != null && NV.num(e['效率指标']) > 0 && NV.num(e['效率指标']) < 5);
+    if (low.length) push('提示', '效率指标小于 5，当作当天没有计件：' + low.map((e) => nm(e['姓名']) + ' ' + NV.md(e['评定日期']) + '（填的是 ' + nm(e['效率指标']) + '）').join('、'));
+    const active = cards.filter((c) => c['最新月'] && !c['去向']);
+    const none = active.filter((c) => !c['实际出勤天数']).map((c) => c['姓名']);
+    if (none.length) push('提示', '在职但本月没有任何出勤记录：' + none.join('、'));
+    const noTime = roster.filter((p) => String(p['时间来源']).startsWith('默认') && active.some((c) => c['姓名'] === p['姓名'])).map((p) => p['姓名']);
+    if (noTime.length) push('提示', '没有排班时间，暂按 10:00–19:00 算：' + noTime.join('、'));
+    const noCo = active.filter((c) => c['派遣会社'] === '未知').map((c) => c['姓名']);
+    if (noCo.length) push('提示', '派遣会社未知：' + noCo.join('、'), true);
+    const huge = active.flatMap((c) => (c['高异常'] || []).map((d) => c['姓名'] + ' ' + d));
+    if (huge.length) push('需处理', '有一天的完成率超过 300%，可能是数字录错了（多打了一位？）：' + huge.join('、'));
+    const inW = new Set(daily.map((r) => nm(r['姓名']))), inA = new Set(att.map((r) => nm(r['姓名'])));
+    const onlyEv = active.filter((c) => !inW.has(c['姓名']) && !inA.has(c['姓名'])).map((c) => c['姓名']);
+    if (onlyEv.length) push('提示', 'WMS 和考勤里都还查不到、只出现在组长评定里（新人或名字写法不同，请核对）：' + onlyEv.join('、'));
+    // ---- 自动对账：组长填的效率指标 vs WMS（只看最近 14 天、WMS 已更新到的日子；当天还没结束的不比） ----
+    const D2 = new Map(daily.map((r) => [nm(r['姓名']) + '|' + r['日期'], r]));
+    const wEnd = daily.map((r) => String(r['日期'])).filter(okDate).sort().pop() || '';
+    const back = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') - n * 864e5).toISOString().slice(0, 10);
+    const from = back(T, 14), cutM = new Map(roster.map((p) => [p['姓名'], p['状态日期'] || '9999']));
+    const lastE = new Map();
+    evals.forEach((e) => { const d = String(e['评定日期']); if (nm(e['来源']) !== '补录' && okDate(d) && d >= from && d < T && d <= wEnd && d <= (cutM.get(nm(e['姓名'])) || '9999')) lastE.set(nm(e['姓名']) + '|' + d, e); });
+    const diff = [], miss = [];
+    for (const [k, e] of lastE) {
+      const g = NV.grp(e['组别']), n = NV.num(e['效率指标']);
+      if (!['增值', '拣货'].includes(g) || n == null || n < 5) continue;
+      const w0 = D2.get(k), w = w0 ? +(g === '增值' ? w0['增值任务'] : w0['拣货包裹']) || 0 : null;
+      const who = nm(e['姓名']) + ' ' + NV.md(e['评定日期']);
+      if (w == null || w === 0) miss.push(who + '（填 ' + n + '）');
+      else if (Math.abs(w - n) > Math.max(1, n * 0.05)) diff.push(who + '（组长填 ' + n + '，WMS ' + w + '）');
+    }
+    if (diff.length) push('提示', '组长填的数和 WMS 对不上，看板按 WMS 算：' + diff.join('、'), true);
+    if (miss.length) push('提示', '有评定，但 WMS 查不到作业（名字写错、用了别人的账号，或做系统外的活），需要时查一下考勤：' + miss.join('、'), true);
+    // 名字很像：同姓、字数相同、只差一个字（三个字以上才查，两个字的名字太容易误报）
+    const nmL = roster.map((p) => p['姓名']), like = [];
+    nmL.forEach((x, i) => nmL.slice(i + 1).forEach((y2) => { if (x.length >= 3 && x.length === y2.length && x[0] === y2[0] && [...x].filter((c, j) => c !== y2[j]).length === 1) like.push(x + ' / ' + y2); }));
+    if (like.length) push('提示', '名字很像，可能是同一个人写错了：' + like.join('、'), true);
+    // 已留用、已优化的人又有新记录
+    const again = [...new Set([...daily.map((r) => [nm(r['姓名']), String(r['日期'])]), ...evals.map((e) => [nm(e['姓名']), String(e['评定日期'])])].filter(([n, d]) => d <= T && d > (cutM.get(n) || '9999')).map(([n]) => n))];
+    const goneAgain = again.filter((n) => (roster.find((p) => p['姓名'] === n) || {})['状态'] === '已优化');
+    if (goneAgain.length) push('提示', '标了「已优化」之后又有新的作业或评定（没有算进看板）：' + goneAgain.join('、'), true);
+    // 本周（周五到周四）有作业、但一次评定都没有的人
+    const wk = back(T, (new Date(T + 'T00:00:00Z').getUTCDay() + 2) % 7);
+    const wkE = new Set(evals.filter((e) => String(e['评定日期']) >= wk).map((e) => nm(e['姓名'])));
+    const wkW = [...new Set(daily.filter((r) => String(r['日期']) >= wk && String(r['日期']) <= T).map((r) => nm(r['姓名'])))].filter((n) => active.some((c) => c['姓名'] === n) && !wkE.has(n));
+    if (wkW.length) push('提示', '本周（' + NV.md(wk) + ' 起）有作业、但还没有组长评定：' + wkW.join('、'), new Date(T + 'T00:00:00Z').getUTCDay() === 4);
+    const noEval = active.filter((c) => c['综合评定'] === '未评定').map((c) => c['姓名']);
+    if (noEval.length) push('提示', '还没有组长综合评定：' + noEval.join('、'));
+    return out;
+  },
+});
+dash.calc('cards', {
+  inputs: ['days', 'roster', 'evals', 'att'],
+  title: '每人每月概况',
+  description: '每人每个月一行（月键）。数据里出现过的每个月都统计；最新月份的截止日 = 三份数据里最晚的日期，以前的月份算到月底。左边名单的分类 = 截至该月最新一条有「综合评定」的组长评定（问卷或补录都算）。出勤：打卡、系统作业记录、组长评定任何一样有记录就算来了。完成率按计算工时加权平均。排班日从组长哪一周交的评定开始，用那一周填的班次。调岗 = 连续 2 天以上换到另一个组；只去 1 天又回来的算支援。加班 = 考勤加班小时或实工时超出排班工作时长的部分。',
+  fn: (days, roster, evals, att) => {
+    const nm = (v) => String(v == null ? '' : v).trim();
+    const md = (d) => +String(d).slice(5, 7) + '/' + +String(d).slice(8);
+    const cn = '一二三四五六日';
+    const TODAY = NV.today();
+    // 填错成未来的日期不参与（数据检查里会提示），免得看板跳到错误的月份
+    const allDates = [...days.map((r) => String(r['日期'])), ...att.map((a) => String(a['日期'])), ...evals.map((e) => String(e['评定日期']))].filter((d) => NV.isDate(d) && d <= TODAY).sort();
+    const END = allDates[allDates.length - 1];
+    if (!END) return [];
+    const MONTHS = [...new Set(allDates.map((d) => d.slice(0, 7)))];
+    const attD = att.map((a) => String(a['日期'])).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)).sort(), attStart = attD[0] || '9999', attEnd = attD[attD.length - 1] || '';
+    const parseDays = (t) => {
+      t = nm(t).split('（')[0].replace(/周/g, '').replace(/[,，\s]/g, '、');
+      if (!t) return null;
+      const m = t.match(/^([一二三四五六日])至([一二三四五六日])$/);
+      return new Set(m ? cn.slice(cn.indexOf(m[1]), cn.indexOf(m[2]) + 1).split('') : t.split('、').filter(Boolean));
+    };
+    const wkStart = (iso) => { const t = Date.parse(iso + 'T00:00:00Z'); return t - ((new Date(t).getUTCDay() + 6) % 7) * 864e5; };
+    const out = [];
+    for (const p of roster) for (const MON of MONTHS) {
+      const newest = MON === END.slice(0, 7), cut = p['状态日期'] || '';
+      if (cut && !newest && MON > cut.slice(0, 7)) continue;
+      // 已留用、已优化的人数据停在点击那天；跨月以后，最新月份里仍显示他们最后一个月的数据
+      const DM = newest && cut && cut.slice(0, 7) < MON ? cut.slice(0, 7) : MON;
+      const y = +DM.slice(0, 4), mo = +DM.slice(5, 7);
+      const lastDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+      const mEnd0 = DM === END.slice(0, 7) ? END : DM + '-' + String(lastDay).padStart(2, '0');
+      const mEnd = cut && cut < mEnd0 ? cut : mEnd0;
+      const inMon = (d) => String(d).slice(0, 7) === DM && String(d) <= mEnd;
+      const name = p['姓名'];
+      const all = days.filter((r) => r['姓名'] === name && String(r['日期']) <= mEnd).sort((a, b) => NV.cmp(String(a['日期']), String(b['日期'])));
+      const mon = all.filter((r) => inMon(r['日期']));
+      const rated = mon.filter((r) => r['达成率'] != null);
+      const rate = rated.length ? Math.round((d3.sum(rated, (r) => r['达成率'] * r['计算工时']) / d3.sum(rated, (r) => r['计算工时'])) * 10) / 10 : null;
+      const runs = [];
+      for (const r of all.filter((r) => r['主要作业'] !== '上架')) {
+        const g = r['主要作业'], last = runs[runs.length - 1];
+        if (last && last.g === g) { last.n++; } else runs.push({ g, start: r['日期'], n: 1 });
+      }
+      const support = [];
+      for (let changed = true; changed;) {
+        changed = false;
+        for (let i = 1; i < runs.length - 1; i++) {
+          if (runs[i].n === 1 && runs[i - 1].g === runs[i + 1].g) {
+            support.push(runs[i].g + '组 ' + md(runs[i].start));
+            runs[i - 1].n += runs[i + 1].n + 1; runs.splice(i, 2); changed = true; break;
+          }
+        }
+      }
+      // 最近一次只在别的组待了 1 天：先算支援，连续两天以上才算调岗
+      if (runs.length > 1 && runs[runs.length - 1].n === 1) { const x = runs.pop(); support.push(x.g + '组 ' + md(x.start)); }
+      const myEv = evals.filter((e) => nm(e['姓名']) === name && NV.isDate(e['评定日期']) && String(e['评定日期']) <= mEnd).sort((a, b) => NV.cmp(String(a['评定日期']), String(b['评定日期'])));
+      const formal = myEv.filter((e) => nm(e['综合评定']));
+      const latest = formal[formal.length - 1];
+      const anyA = att.filter((x) => nm(x['姓名']) === name).sort((a, b) => NV.cmp(String(a['日期']), String(b['日期'])));
+      const coRaw = anyA.length ? nm(anyA[anyA.length - 1]['派遣公司']) : '';
+      const co = coRaw ? coRaw.replace(/^[A-Za-z0-9]+_/, '') : p['派遣会社'] || '';
+      const myA = att.filter((x) => nm(x['姓名']) === name && inMon(x['日期']));
+      const attSet = new Set(myA.map((x) => String(x['日期'])));
+      const wmsSet = new Set(mon.map((r) => String(r['日期'])));
+      const evSet = new Set(myEv.filter((e) => nm(e['来源']) !== '补录').map((e) => String(e['评定日期'])).filter((d) => inMon(d)));
+      const came = new Set([...attSet, ...wmsSet, ...evSet]);
+      const byDate = new Map(mon.map((r) => [String(r['日期']), r]));
+      const aByDate = new Map(myA.map((x) => [String(x['日期']), x]));
+      const month = [];
+      for (let d = 1; d <= lastDay; d++) {
+        const iso = DM + '-' + String(d).padStart(2, '0'), wd = (new Date(iso + 'T00:00:00Z').getUTCDay() + 6) % 7;
+        const src = myEv.filter((e) => e['班次'] && wkStart(String(e['评定日期'])) <= wkStart(iso)).pop();
+        const plan = src ? parseDays(src['班次']) : myEv.some((e) => e['班次']) ? null : parseDays(p['排班星期']);
+        const w = byDate.get(iso), ar = aByDate.get(iso);
+        const amt = w ? (w['主要作业'] === '拣货' ? (+w['拣货包裹'] || 0) + '件' : w['主要作业'] === '增值' ? (+w['增值任务'] || 0) + '单' : '上架') : '';
+        const ot = ar ? Math.max(+ar['加班'] || 0, (ar['实工时'] === '' || ar['实工时'] == null ? 0 : +ar['实工时']) - p['工作时长']) : 0;
+        month.push({ 日期: iso, 星期: wd, 来了: came.has(iso), 打卡: attSet.has(iso), 有考勤: iso >= attStart && iso <= attEnd, 排班: !!(plan && plan.has(cn[wd])) && !(cut && iso > mEnd), 量: amt, 未到: iso > mEnd, 加班: Math.round(Math.max(0, ot) * 100) / 100, 下班打卡: ar ? nm(ar['下班打卡']) : '' });
+      }
+      // 只给这个月有任何记录的人出一行；最新月份所有在职的人都出一行
+      if (MON !== END.slice(0, 7) && !came.size && !myEv.some((e) => inMon(e['评定日期']))) continue;
+      const ah = +String(p['上班']).slice(0, 2), bh = +String(p['下班']).slice(0, 2);
+      out.push({
+        姓名: name,
+        月键: MON,
+        数据月: DM,
+        月份: mo,
+        截止: mEnd,
+        最新月: MON === END.slice(0, 7),
+        当前组: (runs.length ? runs[runs.length - 1].g : p['所在组'] || '未知') + '组',
+        班型: ah >= 12 ? '下午班' : bh <= 14 ? '上午班' : '全天班',
+        时段: p['上班'] + '–' + p['下班'],
+        派遣会社: co || '未知',
+        去向: p['状态'],
+        去向日期: cut,
+        达成率: rate,
+        调岗: runs.length > 1 ? runs.map((r) => r.g + '组 ' + md(r.start) + ' 起').join(' → ') : '',
+        支援: support.join('，'),
+        异常天数: mon.filter((r) => r['异常']).length,
+        高异常: mon.filter((r) => r['达成率'] > 300).map((r) => NV.md(r['日期']) + ' ' + r['达成率'].toFixed(0) + '%'),
+        月历: month,
+        实际出勤天数: came.size,
+        打卡无作业: [...attSet].filter((d) => !wmsSet.has(d)).length,
+        综合评定: latest ? nm(latest['综合评定']) : '未评定',
+        评定日期: latest ? String(latest['评定日期']) : '',
+        说明: p['说明'] || '',
+      });
+    }
+    return out;
+  },
+});
+</script>
+
+<script>
+(function () {
+  const col = (v) => (v == null ? 'var(--cds-chart-muted)' : v >= 100 ? 'var(--color-ok)' : v >= 80 ? 'var(--color-warn)' : 'var(--color-bad)');
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const icon = (st) => {
+    const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('class', 'nv-ico'); svg.setAttribute('aria-hidden', 'true');
+    const add = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.appendChild(e); };
+    add('circle', { cx: 8, cy: 8, r: 6.5, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5 });
+    const p = { 'stroke': 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', fill: 'none' };
+    if (st === '不达标') { add('path', Object.assign({ d: 'M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8' }, p)); }
+    else if (st === '继续观察') { add('path', Object.assign({ d: 'M8 4.6v4.2' }, p)); add('circle', { cx: 8, cy: 11.2, r: 0.9, fill: 'currentColor' }); }
+    else if (st === '已留用') { add('path', Object.assign({ d: 'M8 4.4l1.1 2.3 2.5.3-1.8 1.7.5 2.5L8 10l-2.3 1.2.5-2.5-1.8-1.7 2.5-.3z' }, p, { 'stroke-width': 1.1 })); }
+    else if (st === '表现良好') { add('path', Object.assign({ d: 'M5 8.3l2 2 4-4.4' }, p)); }
+    else { add('path', Object.assign({ d: 'M5.2 8h5.6' }, p)); }
+    return svg;
+  };
+  const tx = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+  const statusOf = (r) => (NV.cls[r['综合评定']] ? r['综合评定'] : '未评定');
+  const sortCards = (rows) => rows.slice().sort((a, b) => NV.order[statusOf(a)] - NV.order[statusOf(b)] || (a['达成率'] ?? 999) - (b['达成率'] ?? 999));
+  const months = () => { const s = dash.data('cards'); return s.status === 'ok' ? [...new Set(s.data.map((r) => r['月键']))].sort() : []; };
+  const curMonth = () => { const m = months(), p = dash.params().mon; return m.includes(p) ? p : m[m.length - 1]; };
+  const monthRows = () => { const s = dash.data('cards'), m = curMonth(); return s.status === 'ok' ? s.data.filter((r) => r['月键'] === m) : []; };
+  const visible = () => {
+    const s = dash.data('cards');
+    if (s.status !== 'ok') return [];
+    const grp = dash.params().grp;
+    const co = dash.params().co;
+    return sortCards(monthRows()).filter((r) => (!grp || r['当前组'] === grp) && (!co || r['派遣会社'] === co));
+  };
+  const selected = () => { const v = visible(); const who = dash.params().who; return v.find((r) => r['姓名'] === who) || v.find((r) => !r['去向']) || v[0] || null; };
+
+  dash.draw('qa-sum', (el) => {
+    const q = dash.data('qa'); el.replaceChildren();
+    const need = q.status === 'ok' ? q.data.filter((x) => x['级别'] === '需处理').length : 0, tip = q.status === 'ok' ? q.data.length - need : 0;
+    el.append(icon(need ? '不达标' : tip ? '继续观察' : '表现良好'));
+    el.append(document.createTextNode(q.status !== 'ok' ? '数据检查' : need ? '数据检查：' + need + ' 个问题需要处理' + (tip ? '，' + tip + ' 条提示' : '') : tip ? '数据检查：没有错误，' + tip + ' 条提示' : '数据检查：没有发现问题'));
+    el.className = need ? 'c-bad' : '';
+  });
+  dash.draw('qa-list', (ul) => {
+    const q = dash.data('qa'); ul.replaceChildren();
+    if (q.status !== 'ok') return;
+    if (!q.data.length) { ul.append(tx('li', '名字、日期、重复记录、评定结果都检查过了，没有问题。', 'nv-sub')); return; }
+    for (const x of q.data) {
+      const li = tx('li'); const st = x['级别'] === '需处理' ? '不达标' : '继续观察';
+      const ic = icon(st); ic.setAttribute('class', 'nv-ico c-' + NV.cls[st]);
+      li.append(ic, tx('span', (x['级别'] === '需处理' ? '【需处理】' : '【提示】') + x['内容']));
+      ul.append(li);
+    }
+  });
+  dash.draw('period', (td) => {
+    const d = dash.data('days'), a = dash.data('att'), e = dash.data('evals');
+    td.replaceChildren();
+    if (d.status !== 'ok' || a.status !== 'ok' || e.status !== 'ok') return;
+    const ok = (x) => /^\d{4}-\d\d-\d\d$/.test(String(x));
+    const last = (arr) => arr.map(String).filter(ok).sort().pop();
+    const fmt = (x) => (x ? +x.slice(5, 7) + ' 月 ' + +x.slice(8) + ' 日' : '无');
+    const all = [d.data.map((r) => r['日期']), a.data.map((r) => r['日期']), e.data.map((r) => r['评定日期'])].flat().map(String).filter(ok).sort();
+    td.textContent = (all.length ? all[0].slice(0, 4) + ' 年 ' + fmt(all[0]) + ' – ' + fmt(all[all.length - 1]) : '暂无数据') + '。WMS 作业记录到 ' + fmt(last(d.data.filter((r) => r['来源'] !== '组长填写').map((r) => r['日期']))) + '，考勤表到 ' + fmt(last(a.data.map((r) => r['日期']))) + '，组长评定到 ' + fmt(last(e.data.map((r) => r['评定日期']))) + '（随数据更新自动变化）';
+  });
+  dash.draw('mon', (sel) => {
+    const m = months(), cur = curMonth();
+    sel.replaceChildren(...(m.length ? m.slice().reverse().map((k) => new Option(+k.slice(0, 4) + ' 年 ' + +k.slice(5) + ' 月', k)) : [new Option('月份', '')]));
+    sel.value = cur || '';
+    sel.onchange = () => dash.setParams({ mon: sel.value === m[m.length - 1] ? null : sel.value, who: null });
+  });
+  dash.draw('grp', (sel) => {
+    const gs = [...new Set(monthRows().map((r) => r['当前组']))].sort();
+    sel.replaceChildren(new Option('组别', ''), ...gs.map((g) => new Option(g, g)));
+    sel.value = gs.includes(dash.params().grp) ? dash.params().grp : '';
+    sel.onchange = () => dash.setParams({ grp: sel.value || null });
+  });
+
+  dash.draw('co', (sel) => {
+    const s = dash.data('cards');
+    const cos = s.status === 'ok' ? [...new Set(monthRows().map((r) => r['派遣会社']))].sort() : [];
+    sel.replaceChildren(new Option('派遣会社', ''), ...cos.map((c) => new Option(c, c)));
+    sel.value = cos.includes(dash.params().co) ? dash.params().co : '';
+    sel.onchange = () => dash.setParams({ co: sel.value || null });
+  });
+  dash.draw('nav', (el) => {
+    const s = dash.data('cards');
+    el.replaceChildren();
+    if (s.status !== 'ok') { el.append(tx('p', s.status === 'error' ? '名单读取失败' : '—', 'nv-sub')); return; }
+    const rows = visible(), cur = selected();
+    const nameBtn = (r) => {
+      const b = tx('button', null, 'nv-name-btn'); b.type = 'button';
+      b.setAttribute('aria-pressed', cur && cur['姓名'] === r['姓名'] ? 'true' : 'false');
+      b.append(tx('span', r['姓名']), tx('small', r['当前组'].replace('组', '')));
+      b.addEventListener('click', () => dash.setParams({ who: r['姓名'] }));
+      return b;
+    };
+    for (const st of ['不达标', '继续观察', '未评定', '表现良好']) {
+      const list = rows.filter((r) => !r['去向'] && statusOf(r) === st);
+      if (!list.length) continue;
+      const g = tx('div', null, 'nv-group');
+      const h = tx('h3', null, 'c-' + NV.cls[st]);
+      h.append(icon(st), document.createTextNode(st + ' ' + list.length + ' 人'));
+      g.append(h, ...list.map(nameBtn));
+      el.append(g);
+    }
+    // 已留用、已优化：默认收起，点标题展开
+    for (const st of NV.done) {
+      const list = rows.filter((r) => r['去向'] === st);
+      if (!list.length) continue;
+      const key = st === '已留用' ? 'keep' : 'out';
+      const open = !!dash.params()[key] || !!(cur && cur['去向'] === st);
+      const g = tx('div', null, 'nv-group nv-done');
+      const t = tx('button', null, 'nv-done-btn'); t.type = 'button';
+      t.setAttribute('aria-expanded', open ? 'true' : 'false');
+      t.append(icon(st), tx('span', st + ' ' + list.length + ' 人'));
+      t.addEventListener('click', () => dash.setParams(open ? { [key]: null, who: cur && cur['去向'] === st ? null : dash.params().who || null } : { [key]: true }));
+      g.append(t);
+      if (open) g.append(...list.map(nameBtn));
+      el.append(g);
+    }
+  });
+  const spark = (box, rows) => {
+    box.replaceChildren();
+    const w = Math.max(160, box.clientWidth || 320), h = Math.max(48, box.clientHeight || 80), m = { l: 26, r: 4, t: 12, b: 16 };
+    const pts = rows.filter((r) => r['达成率'] != null);
+    const svg = d3.select(box).append('svg').attr('width', w).attr('height', h).attr('role', 'img')
+      .attr('aria-label', '本月 ' + pts.length + ' 个出勤日每天的完成情况，虚线是标准');
+    if (!pts.length) { svg.append('text').attr('x', 0).attr('y', 30).style('font-size', '11px').style('fill', 'var(--cds-text-secondary)').text('没有可计算达成率的日子'); return; }
+    // 纵轴最高 200%：个别录错的超大数字不会把其他柱子压扁（超出的柱子顶到头）
+    const ymax = Math.min(200, Math.max(120, d3.max(pts, (r) => r['达成率'])));
+    const x = d3.scaleBand().domain(pts.map((r) => r['日期'])).range([m.l, w - m.r]).padding(0.25);
+    const y = d3.scaleLinear().domain([0, ymax]).range([h - m.b, m.t]);
+    svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(100)).attr('y2', y(100)).style('stroke', 'var(--cds-chart-reference)').style('stroke-dasharray', '3 3');
+    svg.append('text').attr('x', 0).attr('y', y(100) + 4).style('font-size', '10px').style('fill', 'var(--cds-text-secondary)').text('标准');
+    const tip = tx('div', null, 'nv-tip'); tip.hidden = true; box.appendChild(tip);
+    svg.selectAll('rect').data(pts).join('rect').attr('x', (r) => x(r['日期'])).attr('width', x.bandwidth())
+      .attr('y', (r) => y(Math.min(r['达成率'], ymax))).attr('height', (r) => y(0) - y(Math.min(r['达成率'], ymax))).attr('rx', 2)
+      .style('fill', (r) => col(r['达成率']))
+      .on('pointerenter pointermove', (ev, r) => {
+        const bb = box.getBoundingClientRect();
+        tip.textContent = NV.md(r['日期']) + ' ' + r['主要作业'] + ' ' + (r['主要作业'] === '拣货' ? r['拣货包裹'] + ' 件' : r['增值任务'] + ' 单') + ' · 达到标准的 ' + r['达成率'].toFixed(0) + '%' + (r['异常'] ? ' · ' + r['异常'] : '');
+        tip.hidden = false;
+        let lx = ev.clientX - bb.left + 10; if (lx + 200 > bb.width) lx = Math.max(0, lx - 210);
+        tip.style.left = lx + 'px'; tip.style.top = (ev.clientY - bb.top - 30) + 'px';
+      }).on('pointerleave', () => { tip.hidden = true; });
+    const first = pts[0], last = pts[pts.length - 1];
+    [first, last].forEach((r, i) => svg.append('text').attr('x', i ? w - m.r : m.l).attr('y', h - 3).attr('text-anchor', i ? 'end' : 'start')
+      .style('font-size', '10px').style('fill', 'var(--cds-text-secondary)').text(NV.md(r['日期'])));
+  };
+
+  const dayChip = (r) => {
+    const amount = r['主要作业'] === '拣货' ? r['拣货包裹'] + ' 件' : r['主要作业'] === '增值' ? r['增值任务'] + ' 单' : '上架 ' + r['上架件数'] + ' 件';
+    const c = tx('span', NV.md(r['日期']) + ' ' + r['主要作业'] + ' ' + amount + (r['达成率'] != null ? ' · ' + r['达成率'].toFixed(0) + '%' : ''), 'nv-day' + (r['异常'] ? ' flag' : ''));
+    if (r['达成率'] != null) c.style.color = col(r['达成率']);
+    if (r['异常']) c.title = r['异常'];
+    return c;
+  };
+
+  const calendar = (r) => {
+    const box = tx('div', null, 'nv-calbox');
+    const grid = tx('div', null, 'nv-cal');
+    grid.setAttribute('role', 'img');
+    const cameN = (r['月历'] || []).filter((d) => d['来了']).length;
+    grid.setAttribute('aria-label', r['月份'] + ' 月出勤日历：来上班 ' + cameN + ' 天');
+    '一二三四五六日'.split('').forEach((w, i) => grid.append(tx('div', w, 'hd' + (i >= 5 ? ' we' : ''))));
+    const days = r['月历'] || [];
+    if (days.length) for (let i = 0; i < days[0]['星期']; i++) grid.append(tx('div', null, 'nv-cd empty'));
+    for (const d of days) {
+      const c = tx('div', null, 'nv-cd' + (d['来了'] ? ' came' : '') + (d['排班'] ? ' plan' : '') + (d['未到'] ? ' future' : ''));
+      if (d['来了']) c.style.background = dash.colors[0];
+      c.append(tx('span', String(+d['日期'].slice(8)), 'd'));
+      // 件数：数字和单位分开，格子很窄（手机）时只显示数字
+      const q = tx('span', null, 'q');
+      if (d['来了']) {
+        const m = String(d['量'] || '').match(/^(\d+)(件|单)$/);
+        if (m) { q.append(tx('span', m[1], 'n'), tx('span', m[2], 'u')); if (m[1].length >= 4) q.classList.add('long'); }
+        else q.textContent = d['量'] || '—';
+      }
+      c.append(q);
+      if (d['来了'] && !d['打卡'] && d['有考勤'] !== false) c.append(tx('span', null, 'nc'));
+      if (d['加班'] > 0) c.classList.add('otd');
+      c.title = NV.md(d['日期']) + (d['来了'] ? ' 来上班' + (d['量'] ? '，' + d['量'] : '') + (d['打卡'] ? '' : d['有考勤'] === false ? '（考勤表不含这一天）' : '（没有打卡记录，按作业记录或组长反馈算）') : d['未到'] ? '' : ' 没来') + (d['排班'] ? ' · 排班日' : '') + (d['加班'] > 0 ? ' · 加班 ' + d['加班'] + ' 小时（下班打卡 ' + d['下班打卡'] + '）' : '');
+      grid.append(c);
+    }
+    box.append(grid);
+    const lg = tx('div', null, 'nv-legend');
+    const sw = (style, text) => { const s = tx('span'); const e = tx('em'); Object.assign(e.style, style); s.append(e, document.createTextNode(text)); lg.append(s); };
+    sw({ background: dash.colors[0] }, '实际出勤');
+    sw({ border: '1.5px dashed var(--color-fg-muted)' }, '排班');
+    const n = tx('span'); const dot = tx('em'); Object.assign(dot.style, { position: 'relative', background: dash.colors[0] }); const w = tx('i'); Object.assign(w.style, { position: 'absolute', top: '2px', right: '2px', width: '4px', height: '4px', borderRadius: '50%', background: '#fff' }); dot.append(w); n.append(dot, document.createTextNode('无打卡记录'));
+    lg.append(n);
+    sw({ background: dash.colors[0], boxShadow: 'inset 0 -4px 0 var(--color-warn)' }, '加班');
+    box.append(lg);
+    return box;
+  };
+
+  let lastShown = null, sparkRO = null;
+  dash.draw('detail', (el) => {
+    const s = dash.data('cards'), dd = dash.data('days'), ev = dash.data('evals'), nt = dash.data('notes');
+    el.replaceChildren();
+    if (s.status !== 'ok' || dd.status !== 'ok') { el.append(tx('p', s.status === 'error' || dd.status === 'error' ? '数据读取失败' : '—', 'nv-sub')); return; }
+    const r = selected();
+    if (!r) { el.append(tx('p', '这个月份、组别和派遣会社下没有符合条件的人。', 'nv-sub')); return; }
+    const stt = r['去向'] || statusOf(r), cls = r['去向'] === '已优化' ? 'none' : r['去向'] === '已留用' ? 'ok' : NV.cls[stt];
+    const card = tx('article', null, 'nv-card nv-detail s-' + cls);
+    card.id = 'person';
+    const key = r['姓名'] + '|' + r['月键'];
+    if (lastShown !== null && lastShown !== key) card.classList.add('nv-enter');
+    lastShown = key;
+
+    const head = tx('div', null, 'nv-head');
+    const left = tx('div');
+    const coEl = tx('div', null, 'nv-meta');
+    coEl.append(document.createTextNode('派遣会社：'));
+    const coV = tx('b', r['派遣会社']); coV.dataset.source = 'cards'; coV.dataset.field = '派遣会社'; coV.dataset.where = '姓名=' + encodeURIComponent(r['姓名']);
+    coEl.append(coV);
+    left.append(tx('h2', r['姓名'], 'nv-name'), tx('div', r['当前组'] + ' · ' + r['班型'] + ' ' + r['时段'], 'nv-meta'), coEl);
+    const extraMeta = [r['调岗'] && '调岗：' + r['调岗'], r['支援'] && '支援：' + r['支援'], r['说明'] && '说明：' + r['说明']].filter(Boolean);
+    if (extraMeta.length) left.append(tx('div', extraMeta.join('　'), 'nv-meta nv-meta-sm'));
+    const badge = tx('span', null, 'nv-badge c-' + cls);
+    badge.append(icon(stt), document.createTextNode(stt + (r['去向'] ? (r['去向日期'] ? '（' + NV.md(r['去向日期']) + '）' : '') : r['评定日期'] ? '（' + NV.md(r['评定日期']) + '）' : '')));
+    const right = tx('div', null, 'nv-side');
+    right.append(badge);
+    // 移动分组的按钮只在网页版的管理模式里出现（领导打开看不到）
+    if (window.NV_HOST && NV_HOST.canEdit()) right.append(NV_HOST.actions(r));
+    head.append(left, right);
+    card.append(head);
+
+    const cols = tx('div', null, 'nv-cols');
+    const c1 = tx('div', null, 'nv-col'), c2 = tx('div', null, 'nv-col');
+
+    // 左栏：组长评定
+    const sec1 = tx('div');
+    sec1.append(tx('h3', '组长评定', 'nv-h'));
+    const evals = ev.status === 'ok' ? ev.data : [], notes = nt.status === 'ok' ? nt.data : [];
+    // 新的在前：先按日期，同一天按表格里的先后（后录入的算更新），和左边分类用的是同一个顺序
+    const myEv = evals.map((e, i) => [e, i]).filter(([e]) => String(e['姓名']).trim() === r['姓名'] && String(e['组长评语'] || '').trim() && NV.isDate(e['评定日期']) && String(e['评定日期']) <= r['截止'])
+      .sort((a, b) => NV.cmp(String(b[0]['评定日期']), String(a[0]['评定日期'])) || b[1] - a[1]).map(([e]) => e);
+    const quote = (e) => {
+      const q = tx('blockquote', null, 'nv-quote');
+      const who = tx('span', null, 'who');
+      const st = String(e['综合评定'] || '').trim();
+      const lab = tx('b', null, st ? 'c-' + (NV.cls[st] || 'none') : '');
+      if (st) lab.append(icon(st)); lab.append(document.createTextNode(st || '组长评语'));
+      who.append(lab);
+      [NV.md(e['评定日期']), e['组别'], e['效率指标'] != null && e['效率指标'] !== '' ? '当天效率指标 ' + e['效率指标'] : ''].filter(Boolean).forEach((t) => who.append(tx('span', t, 'sep')));
+      q.append(who, document.createTextNode(String(e['组长评语'])));
+      return q;
+    };
+    if (myEv.length) sec1.append(quote(myEv[0]));
+    else sec1.append(tx('div', '还没有组长评定。', 'nv-sub'));
+    const myNt = notes.filter((n) => String(n['姓名']).trim() === r['姓名'] && String(n['日期']) <= r['截止']).sort((a, b) => NV.cmp(String(b['日期']), String(a['日期'])));
+    const older = myEv.slice(1);
+    if (older.length || myNt.length) {
+      const det = tx('details');
+      det.append(tx('summary', '查看历史评定' + (older.length ? ' ' + older.length + ' 条' : '') + (myNt.length ? '、备注 ' + myNt.length + ' 条' : '')));
+      const box = tx('div', null, 'nv-stack');
+      const items = [...older.map((e) => ({ d: e['评定日期'], el: quote(e) })), ...myNt.map((n) => { const q = tx('blockquote', null, 'nv-quote'); q.append(tx('span', '备注 · ' + NV.md(n['日期']), 'who'), document.createTextNode(String(n['备注']))); return { d: n['日期'], el: q }; })]
+        .sort((a, b) => NV.cmp(String(b.d), String(a.d)));
+      items.forEach((x) => box.append(x.el));
+      det.append(box); sec1.append(det);
+    }
+    c1.append(sec1);
+
+    // 左栏：系统数据
+    const sec3 = tx('div');
+    const rateRow = tx('div', null, 'nv-rate');
+    rateRow.append(tx('h3', '试岗标准', 'nv-h'));
+    const big = tx('span', r['达成率'] == null ? '—' : r['达成率'].toFixed(0) + '%', 'big');
+    big.dataset.source = 'cards'; big.dataset.field = '达成率'; big.dataset.where = '姓名=' + encodeURIComponent(r['姓名']);
+    if (r['达成率'] != null) big.style.color = col(r['达成率']);
+    rateRow.append(big, tx('span', r['月份'] + '月平均完成率', 'nv-sub'));
+    sec3.append(rateRow);
+    const mine = dd.data.filter((x) => x['姓名'] === r['姓名'] && String(x['日期']).slice(0, 7) === r['数据月'] && String(x['日期']) <= r['截止']).sort((a, b) => NV.cmp(String(a['日期']), String(b['日期'])));
+    const noStd = !mine.length && !['拣货组', '增值组'].includes(r['当前组']);
+    if (noStd) { rateRow.replaceChildren(tx('h3', '试岗标准', 'nv-h')); sec3.append(tx('p', r['当前组'] + '没有计件标准，以组长评定为准。', 'nv-sub')); }
+    const sp = tx('div', null, 'nv-spark'); if (!noStd) sec3.append(sp);
+    const flagged = mine.filter((x) => x['异常']);
+    if (mine.length) {
+      const det = tx('details');
+      det.append(tx('summary', '每日明细 ' + mine.length + ' 天' + (flagged.length ? ' · 异常 ' + flagged.length + ' 天' : '')));
+      const ul = tx('ul', null, 'nv-hist');
+      flagged.forEach((x) => ul.append(tx('li', '⚠ ' + NV.md(x['日期']) + ' ' + x['异常'])));
+      const li = tx('li'); const bx = tx('div', null, 'nv-days');
+      mine.slice().reverse().forEach((x) => bx.append(dayChip(x)));
+      li.append(bx); ul.append(li); det.append(ul); sec3.append(det);
+    }
+    c1.append(sec3);
+
+    // 右栏：出勤日历
+    const sec2 = tx('div');
+    const h2 = tx('h3', null, 'nv-h');
+    const cameN = (r['月历'] || []).filter((d) => d['来了']).length;
+    h2.append(document.createTextNode(r['月份'] + '月出勤 '));
+    const n = tx('span', String(cameN)); n.dataset.source = 'cards'; n.dataset.field = '实际出勤天数'; n.dataset.where = '姓名=' + encodeURIComponent(r['姓名']);
+    h2.append(n, document.createTextNode(' 天'));
+
+    sec2.append(h2);
+    sec2.append(calendar(r));
+    if (r['打卡无作业']) sec2.append(tx('p', '有 ' + r['打卡无作业'] + ' 天打了卡、但系统和组长评定里都没有作业量，可能在做分货、打货等系统外工作', 'nv-sub nv-note'));
+    c2.append(sec2);
+
+    cols.append(c1, c2);
+    card.append(cols);
+    el.append(card);
+    if (sparkRO) sparkRO.disconnect();
+    if (!noStd) requestAnimationFrame(() => spark(sp, mine));
+    if (!noStd && window.ResizeObserver) {
+      let lastW = 0;
+      sparkRO = new ResizeObserver(() => { const nw = Math.round(sp.clientWidth); if (nw && lastW && Math.abs(nw - lastW) > 4 && sp.isConnected) spark(sp, mine); lastW = nw || lastW; });
+      sparkRO.observe(sp);
+    }
+  });
+
+})();
+</script>

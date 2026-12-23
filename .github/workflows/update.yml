@@ -1,0 +1,31 @@
+name: 看板自动更新
+on:
+  repository_dispatch:
+    types: [eval-upsert, eval-delete, set-status]
+  schedule:
+    - cron: "15 13 * * *"   # 每天 22:15（日本时间）
+    - cron: "30 0 * * *"    # 每天 09:30（日本时间）
+  workflow_dispatch: {}
+permissions:
+  contents: write
+  pages: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: run
+        env:
+          MODE: ${{ github.event_name == 'repository_dispatch' && 'event' || 'wms' }}
+          WMS_URL: ${{ secrets.WMS_URL }}
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+        run: bash scripts/run.sh "$MODE"
+      - name: 刷新网页
+        if: always() && steps.run.outputs.changed == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || true
