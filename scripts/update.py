@@ -418,13 +418,32 @@ def wms():
     if 'api.php' not in url:                    # 直接粘贴看板网址也可以，自动换成取数地址
         url = urllib.parse.urljoin(url if '://' in url else 'http://' + url, '/api.php?action=data')
     opener = wms_opener(os.environ.get('WMS_CERT', ''))
+    j = wms_get(opener, url)
+    # 看板只有在有人打开「绩效」页时才会去 WMS 取新数据。这里和打开页面一样，过期了就请它更新一次，再等它更新完
+    sec = lambda: (j.get('sections') or {}).get('perf') or {} if isinstance(j, dict) else {}
+    if sec().get('stale'):
+        try:
+            opener.open(urllib.request.Request(url.replace('action=data', 'action=run&section=perf'), data=b'', headers={'User-Agent': 'xinren-dashboard'}), timeout=60).close()
+        except Exception as e:
+            print('请看板更新时没有回应：' + type(e).__name__)
+        fast = bool(os.environ.get('FAST'))
+        for i in range(3 if fast else 48):      # 最多等 8 分钟
+            time.sleep(0 if fast else 10)
+            j = wms_get(opener, url)
+            if not sec().get('refreshing') and (not sec().get('stale') or sec().get('error')):
+                break
+    apply_wms(j, now())
+    left = cert_days(CERT.get('der', b''))
+    problem('cert-soon', 'WMS 看板的证书还有 %d 天到期。到期换新证书后，看板会先停止对账，需要重新登记一次证书' % left if left is not None and left <= 30 else None)
+
+
+def wms_get(opener, url):
     waits = [5, 15, 30, 60, 90] if not os.environ.get('FAST') else [0]      # FAST 只在演练时用
     for i in range(len(waits) + 1):
         try:
             with opener.open(urllib.request.Request(url, headers={'User-Agent': 'xinren-dashboard'}), timeout=40) as r:
                 body = r.read()
-            j = json.loads(body)
-            break
+            return json.loads(body)
         except Exception as e:                  # 不打印地址
             why = getattr(e, 'reason', e)
             if isinstance(why, ssl.SSLCertVerificationError):
@@ -435,11 +454,7 @@ def wms():
                 err = 'WMS 看板连不上（%s）' % ('HTTP %d' % e.code if isinstance(e, urllib.error.HTTPError) else type(why).__name__)
             if i < len(waits):
                 time.sleep(waits[i])
-    else:
-        sys.exit(err + '，试了 %d 次' % (len(waits) + 1))
-    apply_wms(j, now())
-    left = cert_days(CERT.get('der', b''))
-    problem('cert-soon', 'WMS 看板的证书还有 %d 天到期。到期换新证书后，看板会先停止对账，需要重新登记一次证书' % left if left is not None and left <= 30 else None)
+    sys.exit(err + '，试了 %d 次' % (len(waits) + 1))
 
 
 KINDS = {'20': '合箱拣货', '39': '单箱拣货', '32': '合箱增值', '33': '单箱增值'}      # 算进作业量的四种
@@ -470,7 +485,7 @@ def tidy_wms(j):
                 assert all(isn(x) and x <= 100000 for x in ps.values())
     except (KeyError, TypeError, ValueError, AttributeError, AssertionError):
         sys.exit('WMS 看板的数据格式和平时不一样，可能改版了')
-    sick = 'WMS 看板提示最近一次读取出错，现在给的是旧数据' if sec.get('error') or sec.get('stale') else 'WMS 看板提示部分数据没有读到' if d['perf'].get('warnings') or d['perf'].get('excludedError') else None
+    sick = 'WMS 看板最近一次更新失败，作业量停在 ' + made if sec.get('error') else 'WMS 看板提示部分数据没有读到' if d['perf'].get('warnings') or d['perf'].get('excludedError') else None
     return tasks, shelves, made, types or {}, sick
 
 
@@ -479,8 +494,9 @@ def apply_wms(j, t):
     # 看板自己多久没更新了
     m = re.match(r'(\d{4}-\d\d-\d\d)[ T](\d\d):(\d\d)', made)
     age = (t.replace(tzinfo=None) - datetime.datetime.strptime(' '.join([m[1], m[2] + ':' + m[3]]), '%Y-%m-%d %H:%M')).total_seconds() / 3600 if m else None
-    # 当天的数据要到晚上 9 点以后才收，免得半天的件数算进完成率
-    limit = t.strftime('%Y-%m-%d') if t.hour >= 21 else (t - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
+    # 某一天的数据，要等看板在当天晚上 9 点以后更新过才收，免得半天的件数算进完成率。以看板自己的更新时间为准，不是读取的时间
+    seen_at = t.replace(tzinfo=None) - datetime.timedelta(hours=age) if age is not None and age >= 0 else t.replace(tzinfo=None)
+    limit = (seen_at - datetime.timedelta(hours=21)).strftime('%Y-%m-%d')
     names = {r['姓名'] for r in read_csv('people.csv')} | {r['姓名'] for r in merged_evals()}
     old = {(r['姓名'], r['日期']): r for r in read_csv('wms.csv')}
     if not tasks and t.day > 5:                 # 月初放假时可能确实还没有作业
