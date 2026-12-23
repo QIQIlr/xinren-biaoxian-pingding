@@ -229,7 +229,7 @@
   const HOUR = 36e5, ago = (t) => (t ? (Date.now() - Date.parse(t)) / HOUR : null);
   const when = (t) => { const d = new Date(Date.parse(t) + 9 * HOUR).toISOString(); return +d.slice(5, 7) + ' 月 ' + +d.slice(8, 10) + ' 日 ' + d.slice(11, 16); };
   // 会让数据变旧或不全的问题，领导也需要知道；快到期之类的提醒只给管理的人看
-  const HARD = /^(event|sync|sync-late|sync-lost|wms|wms-old|build|pages)$/;
+  const HARD = /^(event|sync|sync-late|sync-lost|sync-odd|wms|wms-old|build|pages)$/;
   const troubles = (all) => {
     const out = (live['问题'] || []).filter((x) => all || HARD.test(x.k)).map((x) => x.t), h = ago(live['最近对账']), k = ago(live['最近核对']), has = (q) => (live['问题'] || []).some((x) => x.k.startsWith(q));
     if (h != null && h > 26 && !has('wms')) out.push('自动更新已经 ' + Math.floor(h) + ' 小时没有运行，作业量停在 ' + when(live['最近对账']));

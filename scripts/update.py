@@ -150,6 +150,10 @@ def payload():
     return ev.get('action') or '', p
 
 
+class Odd(Exception):
+    """这一条评定的内容有问题（和传送过程无关），需要人看一下。"""
+
+
 def decode(q):
     """飞书公式把整条记录编码成一段文字，避免引号、换行弄坏格式；这里还原成一条评定。"""
     p = {k: v[0] for k, v in urllib.parse.parse_qs(q, keep_blank_values=True, errors='strict').items()}
@@ -171,12 +175,13 @@ def decode(q):
     }
     if not rec['姓名'] or not flat(p.get('date')):
         return rid, None
+    who = rec['姓名'][:20] + ' ' + (rec['评定日期'][5:] or '')
     if not rec['评定日期']:
-        sys.exit('有一条评定的日期认不出来：' + flat(p.get('date'))[:30])
+        raise Odd(who + '的日期认不出来：' + flat(p.get('date'))[:30])
     if rec['综合评定'] not in VERDICT:
-        sys.exit('有一条评定的「综合评定」认不出来：' + rec['综合评定'][:20])
+        raise Odd(who + ' 的「综合评定」认不出来：' + rec['综合评定'][:20] + '（只认不达标、继续观察、表现良好）')
     if any(len(str(v)) > 3000 for v in rec.values()) or len(rec['姓名']) > 40:
-        sys.exit('有一条评定的内容过长')
+        raise Odd(who + ' 的内容过长')
     return rid, rec
 
 
@@ -205,7 +210,10 @@ def on_event():
             sys.exit('这条推送没有正确的记录编号')
         rec = None
     else:
-        rid, rec = decode(q)
+        try:
+            rid, rec = decode(q)
+        except Odd as e:
+            sys.exit(str(e))
     if not newer('eval:' + rid, order):
         return print('这条已经有更新的版本，跳过')
     if rec is None:                                      # 删掉了，或者姓名、日期被清空
@@ -214,8 +222,22 @@ def on_event():
     else:
         write(rec_path(rid), dump(rec))
     save_order(order, ['eval:' + rid])
-    stamp(最近推送=now().isoformat(timespec='seconds'))
+    left = [x for x in status().get('出错记录', []) if x != rid]      # 出过错的那条改好了，提醒就撤掉
+    if not left:
+        problem('event')
+        problem('sync-odd')
+    stamp(最近推送=now().isoformat(timespec='seconds'), 出错记录=left)
     print('已删除一条评定' if rec is None else '已更新一条评定')
+
+
+def on_event_failed(text):
+    try:
+        rid = flat((urllib.parse.parse_qs(payload()[1].get('q') or '').get('rid') or [''])[0])[:64]
+    except (Exception, SystemExit):
+        rid = ''
+    ids = sorted(set(status().get('出错记录', [])) | {rid or '?'})
+    problem('event', text if len(ids) == 1 else text + '（一共有 %d 条没写进去，这是最近的一条）' % len(ids))
+    stamp(出错记录=ids)
 
 
 # ---------------------------------------------------------------- 每天核对：飞书把最近的记录全部再送一遍
@@ -255,13 +277,20 @@ def on_sync():
     # full、mark：最近两天的全文和核对码，必须一一对应；index：最近 7 天的核对码，条数必须等于飞书报的 m
     if len(full) != len(mark) or len(index) != m:
         sys.exit('飞书这次送来的核对数据不完整（应有 %d、%d 条，收到 %d、%d 条）' % (len(mark), m, len(full), len(index)))
-    got = {}
+    got, odd = {}, {}
     for q in full:
-        rid, rec = decode(q)
-        if rid in got or rec is None:
-            sys.exit('飞书送来的核对数据里有重复或空白的记录')
+        rid = flat((urllib.parse.parse_qs(q).get('rid') or [''])[0])
         if rid not in mark or mark[rid]['长度'] != len(q):
             sys.exit('飞书送来的核对数据被截断了')
+        if rid in got or rid in odd:
+            sys.exit('飞书送来的核对数据里有重复的记录')
+        try:
+            rec = decode(q)[1]
+        except Odd as e:                                 # 只有这一条不收，其他的照常
+            odd[rid] = str(e)
+            continue
+        if rec is None:
+            sys.exit('飞书送来的核对数据里有空白的记录')
         got[rid] = rec
     index.update(mark)
     order = read_json(ORDER, {})
@@ -279,7 +308,7 @@ def on_sync():
     # 更早几天的只核对，不带全文：缺的、改过却没推过来的，要提醒
     lost = []
     for rid, x in index.items():
-        if rid in got or not newer('eval:' + rid, order):
+        if rid in got or rid in odd or not newer('eval:' + rid, order):
             continue
         r = old.get(rid)
         if r is None or ('长度' in r and r['长度'] != x['长度']) or not same_num(r['效率指标'], x['效率指标']) or r['综合评定'] != x['综合评定']:
@@ -296,13 +325,14 @@ def on_sync():
     for rid in drop:
         os.remove(rec_path(rid))
     save_order(order, ['eval:' + r for r in list(save) + drop])
-    stamp(最近核对=t.isoformat(timespec='seconds'), 待删=sorted(set(gone) - set(drop)))
+    stamp(最近核对=t.isoformat(timespec='seconds'), 待删=sorted(set(gone) - set(drop)), 出错记录=sorted(odd))
     who = lambda xs: '、'.join(sorted(xs)[:10]) + (' 等 %d 条' % len(xs) if len(xs) > 10 else '')
     size = len(json.dumps(p).encode())
     problem('sync-size', '飞书每次核对送来的内容已经有 %d KB，快到 GitHub 的上限 64 KB，人再多就要改成分批送' % (size // 1024) if size > 48 * 1024 else None)
     problem('sync')
     problem('sync-late')
     problem('event')
+    problem('sync-odd', '有 %d 条评定的内容认不出来，没有写进看板：%s。请在「② 评定结果」里改好，看板会自动重新收' % (len(odd), who(odd.values())) if odd else None)
     problem('sync-lost', '飞书里有 %d 条旧评定和看板对不上：%s。请在「② 评定结果」里找到它，随便改一个字再改回来，看板就会重新收到' % (len(lost), who(lost)) if lost else None)
     problem('sync-gone', '看板里有 %d 条评定，飞书里已经找不到，数量太多没有自动删：%s' % (len(gone), who([old[r]['姓名'] + ' ' + old[r]['评定日期'][5:] for r in gone])) if len(gone) > 3 else None)
     print('核对完成：飞书 %d 条，补收 %d 条，更正 %d 条，删除 %d 条，对不上 %d 条' % (len(index), len(added), len(fixed), len(drop), len(lost)))
@@ -638,5 +668,6 @@ def finish():
 if __name__ == '__main__':
     cmd = sys.argv[1]
     {'event': on_event, 'sync': on_sync, 'wms': wms, 'watch': watch, 'finish': finish,
+     'event-failed': lambda: on_event_failed(sys.argv[2]),
      'problem': lambda: problem(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None),
      'build': lambda: build(sys.argv[2] if len(sys.argv) > 2 else None)}[cmd]()

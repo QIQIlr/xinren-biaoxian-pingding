@@ -14,7 +14,7 @@ TOKEN = os.environ.get('GH_TOKEN', '')
 TRIES = 60
 TITLE = {
     'event': '有一条评定没有写进看板', 'click': '「已留用 / 已优化 / 派遣会社」没有保存成功', 'sync': '飞书每天的核对没有通过',
-    'sync-late': '飞书没有按时送来核对数据', 'sync-lost': '有旧评定和飞书对不上', 'sync-gone': '有评定在飞书里找不到了', 'sync-size': '飞书核对的内容快到上限',
+    'sync-late': '飞书没有按时送来核对数据', 'sync-lost': '有旧评定和飞书对不上', 'sync-odd': '有评定的内容认不出来', 'sync-gone': '有评定在飞书里找不到了', 'sync-size': '飞书核对的内容快到上限',
     'wms': 'WMS 对账没有成功', 'wms-old': 'WMS 看板自己没有更新', 'wms-kind': 'WMS 出现新的作业类型', 'wms-lack': 'WMS 有记录不见了',
     'cert-soon': 'WMS 证书快到期', 'key-soon': 'GitHub 密钥快到期', 'build': '网页生成或检查没有通过', 'pages': '网页没有发布成功',
 }
@@ -79,9 +79,9 @@ def once(mode, extra):
         if err:
             rollback()
             bad.append((key, err))
-    tell = {'event': '。请不用担心，每天核对时会自动补上', 'click': '。请回到看板再点一次', 'sync': '。看板先保留原来的数据，下次核对会再试', 'wms': '。看板先保留原来的数据，下次会再试', 'build': ''}
+    tell = {'event': '。其他评定不受影响；改好以后会自动重新收，漏掉的每天早晚核对时也会补上', 'click': '。请回到看板再点一次', 'sync': '。看板先保留原来的数据，下次核对会再试', 'wms': '。看板先保留原来的数据，下次会再试', 'build': ''}
     for key, err in bad:
-        up('problem', key, TITLE[key] + '：' + err + tell[key])
+        up(*(['event-failed'] if key == 'event' else ['problem', key]), TITLE[key] + '：' + err + tell[key])
     for key, text in extra.items():
         up('problem', key, text)
     if mode in ('sync', 'wms') and not extra:
