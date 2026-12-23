@@ -576,7 +576,7 @@ def watch():
     s, t = status(), now()
     hours = lambda k: (t - datetime.datetime.fromisoformat(s[k])).total_seconds() / 3600 if s.get(k) else None
     h = hours('最近核对')
-    problem('sync-late', '飞书已经 %d 小时没有送来核对数据。请打开表格右上角「自动化」，看「看板同步-每天核对（勿删）」是不是被关掉或运行失败' % h if h is not None and h > 26 else None)
+    problem('sync-late', '飞书已经 %d 小时没有送来核对数据。请打开表格右上角「自动化」，看「看板同步-晚上核对」「看板同步-早上核对」是不是被关掉或运行失败' % h if h is not None and h > 26 else None)
     left = (datetime.date.fromisoformat(KEY_EXPIRES) - t.date()).days
     problem('key-soon', 'GitHub 密钥还有 %d 天到期（%s），到期后飞书就推不过来了，请提前换一个新的' % (left, KEY_EXPIRES) if 0 <= left <= 30 else None)
     if h is not None and h < 26 and left < 0:
@@ -629,7 +629,8 @@ def finish():
     ps = [x['t'] for x in s.get('问题', [])]
     qa = s.get('需要核对', [])
     s['状态'] = '有问题' if ps else '需要核对' if qa else '正常'
-    s['内容'] = '\n'.join(['【程序】' + x for x in ps] + ['【数据】' + x for x in qa]) or '没有发现问题'
+    s['内容'] = '；'.join(['【程序】' + x for x in ps] + ['【数据】' + x for x in qa]) or '没有发现问题'
+    s.update(date=s['日期'], state='bad' if ps else 'check' if qa else 'ok', text=s['内容'].replace('"', '”'))      # 飞书工作流读这三项
     write(STATUS, dump(s))
 
 
