@@ -15,6 +15,8 @@
   --line:var(--color-border-line);--fg:var(--color-fg);--muted:var(--color-fg-muted);
   --panel:var(--color-panel);--bg:var(--color-bg);
   --bad:var(--color-bad);--warn:var(--color-warn);--ok:var(--color-ok);
+  /* 建议优化：红色里加一点正文色，小字也看得清；底色是很浅的红 */
+  --adv:color-mix(in srgb,var(--color-bad) 78%,var(--color-fg));--adv-bg:color-mix(in srgb,var(--color-bad) 8%,transparent);
   --ring:0 0 0 2px var(--color-bg),0 0 0 4px var(--color-fg);
   --ease-out:cubic-bezier(0.23,1,0.32,1);
   /* 日历列宽：窗口越矮越窄（保证一屏），但不小于 420px、不大于 600px，也不超过卡片的一半 */
@@ -38,6 +40,11 @@
 .nv-nav .dash-select{width:100%;min-height:40px}
 .nv-group{margin-top:var(--s3)}
 .nv-group h3{font-size:var(--t-cap);font-weight:var(--cds-font-weight-medium);margin:0 0 var(--s1);padding:0 var(--s3);display:flex;align-items:center;gap:6px}
+/* 建议优化：给领导的建议，排在名单最上面，用浅红底和下面的分类分开 */
+.nv-group.nv-adv-g{padding:var(--s2) var(--s1) var(--s1);border-radius:var(--r-lg);background:var(--adv-bg)}
+.nv-adv-g h3{color:var(--adv);padding:0 var(--s2)}
+.nv-adv-g .nv-name-btn{padding-inline:var(--s2)}
+.nv-adv-g>.nv-sub{padding:0 var(--s2) var(--s1)}
 .nv-name-btn{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;align-items:center;gap:var(--s2);width:100%;min-height:40px;padding:var(--s2) var(--s3);border-radius:var(--r-md);font-size:var(--t-body);line-height:1.4;
   transition:background-color 150ms ease,transform 160ms var(--ease-out)}
 .nv-name-btn span{overflow-wrap:anywhere}
@@ -92,6 +99,20 @@
 .nv-co .dash-select{min-height:36px;max-width:100%}
 .nv-act.go{background:var(--fg);border-color:var(--fg);color:var(--bg)}
 .nv-act[disabled]{opacity:.5;pointer-events:none}
+
+/* 卡片上的「建议优化」：理由 + 日期；修改、撤回、填写只在管理模式里出现 */
+.nv-adv-slot:empty{display:none}
+.nv-adv{display:grid;gap:var(--s2);margin:0;padding:var(--s3) var(--s4);border-radius:var(--r-md);background:var(--adv-bg)}
+.nv-adv-h{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);min-height:28px;font-size:var(--t-body);line-height:1.5;font-weight:var(--cds-font-weight-medium);color:var(--adv)}
+.nv-adv-h time{color:var(--muted);font-size:var(--t-cap);font-weight:400}
+.nv-adv-h .nv-acts{margin-left:auto;font-weight:400;color:var(--fg)}
+.nv-adv .nv-act:not(.go){background:var(--panel)}
+.nv-adv p{margin:0;max-width:68ch;font-size:var(--t-body);line-height:1.75;overflow-wrap:anywhere}
+.nv-adv p.nv-sub{font-size:var(--t-cap);line-height:1.6}
+.nv-adv>.nv-acts{justify-content:flex-start}
+.nv-adv-in{font:inherit;display:block;width:100%;min-height:64px;max-height:240px;field-sizing:content;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--fg);line-height:1.6;resize:vertical}
+.nv-adv-in:focus{outline:2px solid var(--fg);outline-offset:1px}
+@media (pointer:coarse){.nv-adv-in{font-size:16px}}
 
 /* 组长评定 */
 .nv-quote{margin:0;max-width:68ch;padding:var(--s3) var(--s4);border-left:3px solid var(--line);background:var(--bg);border-radius:0 var(--r-md) var(--r-md) 0;font-size:var(--t-body);line-height:1.75;overflow-wrap:anywhere}
@@ -199,6 +220,9 @@
   .nv-group{margin-top:0;display:contents}
   .nv-group h3{display:none}
   .nv-name-btn{width:auto;border:1px solid var(--line)}
+  .nv-group.nv-adv-g{display:flex;flex-wrap:wrap;gap:6px;width:100%;padding:var(--s2)}
+  .nv-group.nv-adv-g h3{display:flex;width:100%;margin:0}
+  .nv-adv-g .nv-name-btn{background:var(--panel);padding-inline:var(--s3)}
   .nv-done{margin-top:0;padding-top:0;border-top:none}
   .nv-done-btn{width:auto;border:1px dashed var(--line)}
   .nv-side{align-items:flex-start}
@@ -230,12 +254,13 @@
       <tbody>
         <tr><th>数据来源</th><td>组长评定：新人表现评定问卷的「评定结果」表<br>作业量：WMS 看板「绩效」个人查询（每天的件数、单数、作业时长、组别）<br>出勤：考勤表的上下班打卡和实工时</td></tr>
         <tr><th>统计期间</th><td data-draw="period" data-source="days att evals"></td></tr>
-        <tr><th>组长评语</th><td>问卷里的评定和单独补录的评语都按日期列出，默认显示最新一条；综合评定标签和左边名单的分类，一律以日期最新的一次「综合评定」为准，不管以前评的是什么</td></tr>
+        <tr><th>组长评语</th><td>问卷里的评定和单独补录的评语都按日期列出，默认显示最新一条；综合评定标签和左边名单的分类，一律以日期最新的一次「综合评定」为准，不管以前评的是什么（「建议优化」「已留用」「已优化」除外）</td></tr>
         <tr><th>去留判断</th><td>以组长的综合评定为准；完成率和出勤只作参考</td></tr>
         <tr><th>出勤</th><td>打卡记录、WMS 作业记录、组长评定，三样中任何一样有记录就算当天出勤；不在排班里但来了也算</td></tr>
         <tr><th>排班</th><td>以组长评定里填的班次为准，从交评定的那一周开始生效；和实际出勤对不上时，以实际出勤为准</td></tr>
         <tr><th>完成率</th><td>拣货组看包裹数（全天班 450 件），增值组看任务数（全天班 50 单），和试岗标准比；标准按排班工时算，迟到、早退不降低标准；不到排班工时 65% 的算半天，按实际工时折算；加班按实际工时往上折算；下午班等短班次按排班时长折算；同一天两组都做的合并计算；系统作业不足 2 小时的日子不计</td></tr>
         <tr><th>月份</th><td>左上角可以切换月份，默认显示最新的月份；完成率、日历、趋势图和每日明细都只算所选月份；分类和组长评语看截至该月底的最新评定</td></tr>
+        <tr><th>建议优化</th><td>看过表现以后给领导的建议，排在名单最上面，卡片上写有日期和理由；还不是最后的决定，人仍在名单里，评定和数据照常更新。决定以后再移到「已优化」或「已留用」</td></tr>
         <tr><th>已留用</th><td>通过考察、确定留下的人。移过去以后不再更新评定和数据，也不再催组长评定</td></tr>
         <tr><th>已优化</th><td>公司已优化、不再来现场的人。移过去以后不再更新评定和数据；如果之后又有新记录，「数据检查」会提示</td></tr>
         <tr><th>派遣会社</th><td>取考勤表里这个人最近一条记录的派遣公司，去掉前面的英文代码；考勤里没有的人用人员表里补充的派遣会社，都没有显示「未知」</td></tr>
@@ -303,7 +328,7 @@ dash.calc('roster', {
       const win = (tm(b) - tm(a)) / 60;
       const m = okT;
       const grp = p['所在组'] || (last ? NV.grp(last['组别']) : '');
-      return { 姓名: n, 所在组: grp, 上班: a, 下班: b, 排班时长: win, 工作时长: net(win), 时段表: slots, 排班星期: nm(p['排班星期']) || nm((ev.filter((e) => nm(e['班次'])).pop() || {})['班次']), 派遣会社: nm(p['派遣会社']), 状态: NV.done.includes(nm(p['状态'])) ? nm(p['状态']) : '', 状态日期: NV.done.includes(nm(p['状态'])) && NV.isDate(p['状态日期']) ? String(p['状态日期']) : '', 说明: nm(p['说明']), 时间来源: m ? '组长评定' : p['上班'] ? '人员表' : '默认 10:00–19:00' };
+      return { 姓名: n, 所在组: grp, 上班: a, 下班: b, 排班时长: win, 工作时长: net(win), 时段表: slots, 排班星期: nm(p['排班星期']) || nm((ev.filter((e) => nm(e['班次'])).pop() || {})['班次']), 派遣会社: nm(p['派遣会社']), 状态: NV.done.includes(nm(p['状态'])) ? nm(p['状态']) : '', 状态日期: NV.done.includes(nm(p['状态'])) && NV.isDate(p['状态日期']) ? String(p['状态日期']) : '', 建议: nm(p['建议']) === '建议优化' ? '建议优化' : '', 建议理由: nm(p['建议理由']), 建议日期: NV.isDate(p['建议日期']) ? String(p['建议日期']) : '', 说明: nm(p['说明']), 时间来源: m ? '组长评定' : p['上班'] ? '人员表' : '默认 10:00–19:00' };
     });
   },
 });
@@ -450,6 +475,9 @@ dash.calc('qa', {
     const wkE = new Set(evals.filter((e) => String(e['评定日期']) >= wk).map((e) => nm(e['姓名'])));
     const wkW = [...new Set(daily.filter((r) => String(r['日期']) >= wk && String(r['日期']) <= T).map((r) => nm(r['姓名'])))].filter((n) => active.some((c) => c['姓名'] === n) && !wkE.has(n));
     if (wkW.length) push('提示', '本周（' + NV.md(wk) + ' 起）有作业、但还没有组长评定：' + wkW.join('、'), new Date(T + 'T00:00:00Z').getUTCDay() === 4);
+    // 建议优化之后又被评为表现良好：两边说法相反，提醒看一下
+    const flip = active.filter((c) => c['建议'] && c['综合评定'] === '表现良好' && c['评定日期'] > c['建议日期']).map((c) => c['姓名'] + ' ' + NV.md(c['评定日期']));
+    if (flip.length) push('提示', '建议优化之后，组长又评了「表现良好」，看看建议要不要撤回：' + flip.join('、'));
     const noEval = active.filter((c) => c['综合评定'] === '未评定').map((c) => c['姓名']);
     if (noEval.length) push('提示', '还没有组长综合评定：' + noEval.join('、'));
     return out;
@@ -535,6 +563,8 @@ dash.calc('cards', {
       }
       // 只给这个月有任何记录的人出一行；最新月份所有在职的人都出一行
       if (MON !== END.slice(0, 7) && !came.size && !myEv.some((e) => inMon(e['评定日期']))) continue;
+      // 给领导的建议：最新月份一直显示；看以前的月份时，只显示那个月或更早提的
+      const adv = p['建议'] && (newest || String(p['建议日期']).slice(0, 7) <= MON);
       const sl = NV.slot(p, mEnd), ah = +String(sl.a).slice(0, 2), bh = +String(sl.b).slice(0, 2);
       out.push({
         姓名: name,
@@ -549,6 +579,9 @@ dash.calc('cards', {
         派遣会社: co || '未知',
         去向: p['状态'],
         去向日期: cut,
+        建议: adv ? p['建议'] : '',
+        建议理由: adv ? p['建议理由'] : '',
+        建议日期: adv ? p['建议日期'] : '',
         达成率: rate,
         调岗: runs.length > 1 ? runs.map((r) => r.g + '组 ' + md(r.start) + ' 起').join(' → ') : '',
         支援: support.join('，'),
@@ -574,6 +607,7 @@ dash.calc('cards', {
   const icon = (st) => {
     const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('class', 'nv-ico'); svg.setAttribute('aria-hidden', 'true');
     const add = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.appendChild(e); };
+    if (st === '建议优化') { add('path', { d: 'M4.2 14V2.6h7.6l-1.9 3 1.9 3H4.2', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }); return svg; }
     add('circle', { cx: 8, cy: 8, r: 6.5, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5 });
     const p = { 'stroke': 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', fill: 'none' };
     if (st === '不达标') { add('path', Object.assign({ d: 'M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8' }, p)); }
@@ -585,7 +619,9 @@ dash.calc('cards', {
   };
   const tx = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
   const statusOf = (r) => (NV.cls[r['综合评定']] ? r['综合评定'] : '未评定');
-  const sortCards = (rows) => rows.slice().sort((a, b) => NV.order[statusOf(a)] - NV.order[statusOf(b)] || (a['达成率'] ?? 999) - (b['达成率'] ?? 999));
+  // 建议优化、还没有最后决定的人：单独一组，排在最前面
+  const advised = (r) => !!r['建议'] && !r['去向'];
+  const sortCards = (rows) => rows.slice().sort((a, b) => advised(b) - advised(a) || NV.order[statusOf(a)] - NV.order[statusOf(b)] || (a['达成率'] ?? 999) - (b['达成率'] ?? 999));
   const months = () => { const s = dash.data('cards'); return s.status === 'ok' ? [...new Set(s.data.map((r) => r['月键']))].sort() : []; };
   const curMonth = () => { const m = months(), p = dash.params().mon; return m.includes(p) ? p : m[m.length - 1]; };
   const monthRows = () => { const s = dash.data('cards'), m = curMonth(); return s.status === 'ok' ? s.data.filter((r) => r['月键'] === m) : []; };
@@ -658,8 +694,17 @@ dash.calc('cards', {
       b.addEventListener('click', () => dash.setParams({ who: r['姓名'] }));
       return b;
     };
+    // 建议优化：没有人时领导看不到这一组；管理模式里一直留着，写明从哪里加
+    const adv = rows.filter(advised), admin = !!(window.NV_HOST && NV_HOST.canEdit());
+    if (adv.length || admin) {
+      const g = tx('div', null, 'nv-group nv-adv-g'), h = tx('h3');
+      h.append(icon('建议优化'), document.createTextNode('建议优化 ' + adv.length + ' 人'));
+      g.append(h, ...adv.map(nameBtn));
+      if (!adv.length) g.append(tx('p', '打开某个人的卡片，点右上角的「建议优化」，就会加到这里', 'nv-sub'));
+      el.append(g);
+    }
     for (const st of ['不达标', '继续观察', '未评定', '表现良好']) {
-      const list = rows.filter((r) => !r['去向'] && statusOf(r) === st);
+      const list = rows.filter((r) => !r['去向'] && !advised(r) && statusOf(r) === st);
       if (!list.length) continue;
       const g = tx('div', null, 'nv-group');
       const h = tx('h3', null, 'c-' + NV.cls[st]);
@@ -789,6 +834,16 @@ dash.calc('cards', {
     if (window.NV_HOST && NV_HOST.canEdit()) right.append(NV_HOST.actions(r));
     head.append(left, right);
     card.append(head);
+    // 给领导的建议：所有人都能看到；填写、修改、撤回由管理模式加上
+    let note = null;
+    if (r['建议']) {
+      note = tx('section', null, 'nv-adv'); note.setAttribute('aria-label', '建议优化');
+      const h = tx('div', null, 'nv-adv-h'), d = tx('time', r['建议日期'] ? NV.md(r['建议日期']) : ''); if (r['建议日期']) d.dateTime = r['建议日期'];
+      h.append(icon('建议优化'), tx('span', '建议优化'), d); note.append(h);
+      if (r['建议理由']) note.append(tx('p', r['建议理由']));
+    }
+    const slot = window.NV_HOST && NV_HOST.canEdit() && NV_HOST.advice ? NV_HOST.advice(r, note) : note;
+    if (slot) card.append(slot);
 
     const cols = tx('div', null, 'nv-cols');
     const c1 = tx('div', null, 'nv-col'), c2 = tx('div', null, 'nv-col');

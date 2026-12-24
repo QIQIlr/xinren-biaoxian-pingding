@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """看板数据更新程序（由 run.py 调用）。
-  update.py event   读取 GitHub 收到的事件（飞书推送的评定、网页上点的已留用/已优化），写进 data/
+  update.py event   读取 GitHub 收到的事件（飞书推送的评定、网页上点的建议优化/已留用/已优化），写进 data/
   update.py sync    飞书每天送来的全量核对：漏收的补上，对不上的提醒
   update.py wms     从 WMS 看板读取名单里每个人的作业量，写进 data/wms.csv
   update.py build   合并 data/ 里的数据，重新生成 index.html
@@ -15,7 +15,10 @@ FEISHU = os.path.join(DATA, 'feishu')
 JST = datetime.timezone(datetime.timedelta(hours=9))
 EVAL_F = ['评定日期', '姓名', '组别', '综合评定', '组长评语', '效率指标', '班次', '工作时间段', '来源']
 DAILY_F = ['姓名', '日期', '星期', '主要作业', '拣货包裹', '拣货任务', '增值包裹', '增值任务', '上架件数', '在岗时长', '区域']
+PEOPLE_F = ['姓名', '所在组', '排班星期', '上班', '下班', '排班时长', '工作时长', '说明', '派遣会社', '状态', '状态日期', '建议', '建议理由', '建议日期']
 DONE = ('已留用', '已优化')
+ADVICE = '建议优化'
+REASON_MAX = 200                     # 建议理由最多几个字，和网页上的输入框一致
 VERDICT = ('', '不达标', '继续观察', '表现良好')
 STATUS = os.path.join(ROOT, 'status.json')
 ORDER = os.path.join(DATA, 'order.json')
@@ -193,6 +196,8 @@ def on_event():
     kind, p = payload()
     if kind == 'set-status':
         return set_status(flat(p.get('name')), flat(p.get('status')), to_date(p.get('date')))
+    if kind == 'set-advice':
+        return set_advice(flat(p.get('name')), flat(p.get('advice')), flat(p.get('reason')), to_date(p.get('date')))
     if kind == 'set-company':
         items = p.get('list') if isinstance(p.get('list'), list) else [p]
         return set_companies([(flat(x.get('name')), flat(x.get('company'))) for x in items[:200] if isinstance(x, dict)])
@@ -346,7 +351,7 @@ def person(name):
         sys.exit('名单里没有这个人，已忽略')
     row = next((r for r in rows if r['姓名'] == name), None)
     if row is None:
-        row = {k: '' for k in rows[0]}
+        row = {k: '' for k in PEOPLE_F}
         row['姓名'] = name
         rows.append(row)
     return rows, row
@@ -361,10 +366,32 @@ def set_status(name, status, date):
         return print('这个人已经有更新的状态，跳过')
     row['状态'] = status
     row['状态日期'] = (date or now().strftime('%Y-%m-%d')) if status else ''
-    write(os.path.join(DATA, 'people.csv'), dump_csv(rows, list(rows[0])))
-    save_order(order, ['status:' + row['姓名']])
+    keys = ['status:' + row['姓名']]
+    if status == '已留用':                                 # 决定留下了，原来「建议优化」的建议就撤掉；比这更早点的建议后到了也不算
+        row.update(建议='', 建议理由='', 建议日期='')
+        keys.append('advice:' + row['姓名'])
+    write(os.path.join(DATA, 'people.csv'), dump_csv(rows, PEOPLE_F))
+    save_order(order, keys)
     problem('click')
     print('已更新状态')
+
+
+def set_advice(name, advice, reason, date):
+    """给领导的建议：人还在名单里，评定和数据照常更新；advice 为空表示撤回。"""
+    if advice not in (ADVICE, ''):
+        sys.exit('建议的内容不正确，已忽略')
+    reason = re.sub(r'[\x00-\x1f\x7f-\x9f\ufeff\s]+', ' ', reason).strip()
+    if len(reason) > REASON_MAX:
+        sys.exit('建议的理由太长，最多 %d 个字' % REASON_MAX)
+    rows, row = person(name)
+    order = read_json(ORDER, {})
+    if not newer('advice:' + row['姓名'], order):
+        return print('这个人已经有更新的建议，跳过')
+    row.update(建议=advice, 建议理由=reason if advice else '', 建议日期=(date or now().strftime('%Y-%m-%d')) if advice else '')
+    write(os.path.join(DATA, 'people.csv'), dump_csv(rows, PEOPLE_F))
+    save_order(order, ['advice:' + row['姓名']])
+    problem('click')
+    print('已更新建议' if advice else '已撤回建议')
 
 
 def set_companies(items):
@@ -378,7 +405,7 @@ def set_companies(items):
         if not newer('company:' + row['姓名'], order):
             continue
         row['派遣会社'] = company
-        write(os.path.join(DATA, 'people.csv'), dump_csv(rows, list(rows[0])))
+        write(os.path.join(DATA, 'people.csv'), dump_csv(rows, PEOPLE_F))
         done.append('company:' + row['姓名'])
     save_order(order, done)
     problem('click')
@@ -620,7 +647,7 @@ def build(out=None):
     people = read_csv('people.csv')
     raw = {
         'daily': dump_csv(merged_daily(), DAILY_F),
-        'people': dump_csv(people, list(people[0])),
+        'people': dump_csv(people, PEOPLE_F),
         'evals': dump_csv(merged_evals(), EVAL_F),
         'companies': '名称\n' + '\n'.join(COMPANY) + '\n',
         'att': open(os.path.join(DATA, 'att.csv'), encoding='utf-8-sig').read(),

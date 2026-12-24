@@ -38,12 +38,16 @@
     colors: ['#3b6fd8', '#9b59d0', '#e07b39', '#2a9d8f'],
   };
   // ===== 管理模式：只有在网址后面加 #admin 并填过密钥的浏览器才有按钮，别人打开看不到 =====
-  const REPO = 'QIQIlr/xinren-biaoxian-pingding', K = 'nv-admin-key', PEND = 'nv-pending', PENDCO = 'nv-pending-co';
+  const REPO = 'QIQIlr/xinren-biaoxian-pingding', K = 'nv-admin-key', PEND = 'nv-pending', PENDCO = 'nv-pending-co', PENDADV = 'nv-pending-adv', DRAFT = 'nv-adv-draft';
   const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* 浏览器不允许保存时忽略 */ } };
   const jst = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
   const pending = () => { try { return JSON.parse(get(PEND) || '{}') || {}; } catch (e) { return {}; } };
   const pendCo = () => { try { return JSON.parse(get(PENDCO) || '{}') || {}; } catch (e) { return {}; } };
+  const pendAdv = () => { try { return JSON.parse(get(PENDADV) || '{}') || {}; } catch (e) { return {}; } };
+  // 写到一半的建议理由：换去看别人、没有保存成功时都不会丢，下次点开还在
+  const drafts = () => { try { return JSON.parse(get(DRAFT) || '{}') || {}; } catch (e) { return {}; } };
+  const draft = (n, t) => { const d = drafts(); if (t) d[n] = t; else delete d[n]; put(DRAFT, Object.keys(d).length ? JSON.stringify(d) : null); };
   const basePeople = src.people.data;
   // 刚点完、服务器还没更新好的这几分钟，先在本机按新状态显示。过了 10 分钟会重新打开一次最新网页核对：
   // 还是没变，说明没有保存成功，在页面顶部用红字提醒，不会悄悄变回去
@@ -60,18 +64,27 @@
     }
     if (changed) put(PEND, Object.keys(p).length ? JSON.stringify(p) : null);
     const seen = new Set();
-    const rows = basePeople.map((x) => { seen.add(x['姓名']); const q = p[x['姓名']]; return q ? Object.assign({}, x, { 状态: q.status || null, 状态日期: q.date || null }) : x; });
+    const rows = basePeople.map((x) => { seen.add(x['姓名']); const q = p[x['姓名']]; return q ? Object.assign({}, x, { 状态: q.status || null, 状态日期: q.date || null }, q.status === '已留用' ? { 建议: null, 建议理由: null, 建议日期: null } : null) : x; });
     for (const n in p) if (!seen.has(n)) rows.push({ 姓名: n, 状态: p[n].status || null, 状态日期: p[n].date || null });
+    const merge = (n, o) => { const k = rows.findIndex((x) => x['姓名'] === n); if (k >= 0) rows[k] = Object.assign({}, rows[k], o); else rows.push(Object.assign({ 姓名: n }, o)); };
     const c = pendCo(); let cc = false;
     for (const n in c) {
       const b = basePeople.find((x) => x['姓名'] === n);
       const same = !!b && b['派遣会社'] === c[n].co;
       if (!same && sure(c[n])) failed(n, '派遣会社改成' + c[n].co);
       if (same || sure(c[n])) { delete c[n]; cc = true; continue; }
-      const k = rows.findIndex((x) => x['姓名'] === n);
-      if (k >= 0) rows[k] = Object.assign({}, rows[k], { 派遣会社: c[n].co }); else rows.push({ 姓名: n, 派遣会社: c[n].co });
+      merge(n, { 派遣会社: c[n].co });
     }
     if (cc) put(PENDCO, Object.keys(c).length ? JSON.stringify(c) : null);
+    const v = pendAdv(); let vc = false;
+    for (const n in v) {
+      const b = basePeople.find((x) => x['姓名'] === n);
+      const same = ((b && b['建议']) || '') === v[n].advice && ((b && b['建议理由']) || '') === v[n].reason;
+      if (same) draft(n, ''); else if (sure(v[n])) failed(n, v[n].advice ? '标成「建议优化」' : '的「建议优化」撤回');
+      if (same || sure(v[n])) { delete v[n]; vc = true; continue; }
+      merge(n, { 建议: v[n].advice || null, 建议理由: v[n].reason || null, 建议日期: v[n].date || null });
+    }
+    if (vc) put(PENDADV, Object.keys(v).length ? JSON.stringify(v) : null);
     src.people = { status: 'ok', data: rows }; cache = {};
   };
   overlay();
@@ -88,7 +101,16 @@
   const send = async (name, status) => {
     const date = status ? jst() : '';
     await post('set-status', { name, status, date });
-    const p = pending(); p[name] = { status, date, at: Date.now() }; put(PEND, JSON.stringify(p)); overlay();
+    const p = pending(); p[name] = { status, date, at: Date.now() }; put(PEND, JSON.stringify(p));
+    if (status === '已留用') { const v = pendAdv(); if (v[name]) { delete v[name]; put(PENDADV, Object.keys(v).length ? JSON.stringify(v) : null); } }   // 决定留下，建议跟着撤掉
+    overlay();
+  };
+  // 给领导的建议；advice 为空表示撤回。空白的处理方式和后台一致，这样才能核对有没有保存成功
+  const tidy = (t) => String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f-\u009f\ufeff\s]+/g, ' ').trim();
+  const sendAdv = async (name, advice, text) => {
+    const reason = advice ? tidy(text) : '', date = advice ? jst() : '';
+    await post('set-advice', { name, advice, reason, date });
+    const v = pendAdv(); v[name] = { advice, reason, date, at: Date.now() }; put(PENDADV, JSON.stringify(v)); overlay();
   };
   const sendCo = async (list) => {
     await post('set-company', { list });
@@ -96,8 +118,44 @@
   };
   const mk = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
   const btn = (text, fn, go) => { const b = mk('button', text, 'nv-act' + (go ? ' go' : '')); b.type = 'button'; b.addEventListener('click', fn); return b; };
+  let openAdv = null;      // 当前卡片上「填写建议」的入口
   window.NV_HOST = {
     canEdit: () => !!get(K),
+    // 给领导的建议：note 是大家都能看到的那一块，这里加上「修改」「撤回建议」；还没有建议时，留出填写的位置
+    advice: (r, note) => {
+      const n = r['姓名'], slot = mk('div', null, 'nv-adv-slot'), acts = mk('div', null, 'nv-acts'); acts.setAttribute('aria-live', 'polite');
+      const view = (msg) => {
+        acts.replaceChildren();
+        if (msg) acts.append(mk('span', msg, 'c-bad'));
+        if (pendAdv()[n]) acts.append(mk('span', '已提交，约 2 分钟后所有人都能看到', 'nv-sub'));
+        if (note && !r['去向']) acts.append(btn('修改', () => edit()), btn('撤回建议', drop));
+        if (note) { note.firstElementChild.append(acts); slot.replaceChildren(note); } else if (acts.childNodes.length) slot.replaceChildren(acts); else slot.replaceChildren();
+      };
+      const drop = () => {
+        const ok = btn('确定', async () => {
+          ok.disabled = true; no.disabled = true; ok.textContent = '提交中…';
+          try { await sendAdv(n, '', ''); draft(n, ''); window.dash.setParams({ who: n }); } catch (e) { view(e.message); }
+        }, true);
+        const no = btn('取消', () => view());
+        acts.replaceChildren(mk('span', '撤回对' + n + '的建议？'), ok, no); ok.focus();
+      };
+      const edit = () => {
+        const f = mk('form', null, 'nv-adv nv-enter'), h = mk('label', '建议优化：' + n, 'nv-adv-h'), t = mk('textarea', null, 'nv-adv-in'), a = mk('div', null, 'nv-acts'), err = mk('span', '', 'c-bad');
+        err.setAttribute('role', 'alert'); h.htmlFor = t.id = 'nv-adv-in';
+        t.rows = 2; t.maxLength = 200; t.placeholder = '写给领导看的理由，可以不填'; t.value = drafts()[n] || r['建议理由'] || '';
+        t.addEventListener('input', () => draft(n, t.value));
+        const ok = mk('button', r['建议'] ? '保存' : '提交', 'nv-act go'); ok.type = 'submit'; const text = ok.textContent;
+        const no = btn('取消', () => { draft(n, ''); view(); });
+        f.addEventListener('submit', async (e) => {
+          e.preventDefault(); if (ok.disabled) return;
+          ok.disabled = true; no.disabled = true; t.readOnly = true; ok.textContent = '提交中…'; err.textContent = '';
+          try { await sendAdv(n, '建议优化', t.value); window.dash.setParams({ who: n }); } catch (x) { ok.disabled = false; no.disabled = false; t.readOnly = false; ok.textContent = text; err.textContent = x.message; }
+        });
+        a.append(ok, no, err); f.append(h, t, mk('p', '有网页链接的人都能看到这段话。', 'nv-sub'), a); slot.replaceChildren(f);
+        t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+      };
+      openAdv = edit; view(); return slot;
+    },
     // 派遣会社未知的人：管理模式下直接选，选完自动保存
     company: (name) => {
       const box = mk('span', null, 'nv-co'), sel = mk('select', null, 'dash-select'); sel.setAttribute('aria-label', name + '的派遣会社');
@@ -116,7 +174,10 @@
         box.replaceChildren();
         if (msg) box.append(mk('span', msg, 'c-bad'));
         if (r['去向']) box.append(btn('恢复评定', () => ask('')));
-        else box.append(btn('已留用', () => ask('已留用')), btn('已优化', () => ask('已优化')));
+        else {
+          if (!r['建议'] && r['最新月']) box.append(btn('建议优化', () => { if (openAdv) openAdv(); }));
+          box.append(btn('已留用', () => ask('已留用')), btn('已优化', () => ask('已优化')));
+        }
       };
       const ask = (st) => {
         const ok = btn('确定', async () => {
@@ -138,7 +199,7 @@
     const sec = mk('section', null, 'nv-panel'); sec.id = 'nv-admin';
     sec.append(mk('h3', '管理模式', 'nv-h'));
     if (get(K)) {
-      sec.append(mk('p', '这个浏览器已经开启。每个人的卡片右上角会有「已留用」「已优化」按钮，领导打开看不到。', 'nv-sub'));
+      sec.append(mk('p', '这个浏览器已经开启。每个人的卡片右上角会有「建议优化」「已留用」「已优化」按钮，领导打开看不到按钮，只看得到结果。', 'nv-sub'));
       const a = mk('div', null, 'nv-acts'); a.style.justifyContent = 'flex-start'; a.style.marginTop = '12px';
       a.append(btn('退出管理模式', () => { put(K, null); adminPanel(); run(); })); sec.append(a);
     } else {
@@ -269,7 +330,7 @@
     if (k && k.p) { window.dash.setParams(k.p); window.scrollTo(0, k.y || 0); }
   };
   const look = async () => {
-    const wait = Object.values(pending()).concat(Object.values(pendCo())).filter(late);
+    const wait = Object.values(pending()).concat(Object.values(pendCo()), Object.values(pendAdv())).filter(late);
     if (wait.length) renew('c' + Math.max(...wait.map((x) => x.at)));
     if (Date.now() - lastTry < 24e4 || !/^http/.test(location.protocol)) return banner();
     lastTry = Date.now();
