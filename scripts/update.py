@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """看板数据更新程序（由 run.py 调用）。
-  update.py event   读取 GitHub 收到的事件（飞书推送的评定、网页上点的建议优化/已留用/已优化），写进 data/
+  update.py event   读取 GitHub 收到的事件（飞书推送的评定、网页上点的建议优化/已留用/已优化、领导标的已优化），写进 data/
   update.py sync    飞书每天送来的全量核对：漏收的补上，对不上的提醒
   update.py wms     从 WMS 看板读取名单里每个人的作业量，写进 data/wms.csv
   update.py build   合并 data/ 里的数据，重新生成 index.html
@@ -15,9 +15,10 @@ FEISHU = os.path.join(DATA, 'feishu')
 JST = datetime.timezone(datetime.timedelta(hours=9))
 EVAL_F = ['评定日期', '姓名', '组别', '综合评定', '组长评语', '效率指标', '班次', '工作时间段', '来源', '提交时间']
 DAILY_F = ['姓名', '日期', '星期', '主要作业', '拣货包裹', '拣货任务', '增值包裹', '增值任务', '上架件数', '在岗时长', '区域']
-PEOPLE_F = ['姓名', '所在组', '排班星期', '上班', '下班', '排班时长', '工作时长', '说明', '派遣会社', '状态', '状态日期', '建议', '建议理由', '建议日期']
+PEOPLE_F = ['姓名', '所在组', '排班星期', '上班', '下班', '排班时长', '工作时长', '说明', '派遣会社', '状态', '状态日期', '建议', '建议理由', '建议日期', '状态来源']
 DONE = ('已留用', '已优化')
 ADVICE = '建议优化'
+LEAD = '领导'                        # 「状态来源」：领导用专用链接自己标的「已优化」；管理的人点的留空
 REASON_MAX = 200                     # 建议理由最多几个字，和网页上的输入框一致
 VERDICT = ('', '不达标', '继续观察', '表现良好')
 STATUS = os.path.join(ROOT, 'status.json')
@@ -196,6 +197,8 @@ def on_event():
     kind, p = payload()
     if kind == 'set-status':
         return set_status(flat(p.get('name')), flat(p.get('status')), to_date(p.get('date')))
+    if kind == 'lead-status':
+        return lead_status(p.get('q'))
     if kind == 'set-advice':
         return set_advice(flat(p.get('name')), flat(p.get('advice')), flat(p.get('reason')), to_date(p.get('date')))
     if kind == 'set-company':
@@ -357,7 +360,7 @@ def person(name):
     return rows, row
 
 
-def set_status(name, status, date):
+def set_status(name, status, date, by=''):
     if status not in DONE + ('',):
         sys.exit('状态不正确，已忽略')
     rows, row = person(name)
@@ -366,6 +369,7 @@ def set_status(name, status, date):
         return print('这个人已经有更新的状态，跳过')
     row['状态'] = status
     row['状态日期'] = (date or now().strftime('%Y-%m-%d')) if status else ''
+    row['状态来源'] = by if status else ''
     keys = ['status:' + row['姓名']]
     if status == '已留用':                                 # 决定留下了，原来「建议优化」的建议就撤掉；比这更早点的建议后到了也不算
         row.update(建议='', 建议理由='', 建议日期='')
@@ -374,6 +378,22 @@ def set_status(name, status, date):
     save_order(order, keys)
     problem('click')
     print('已更新状态')
+
+
+def lead_status(q):
+    """领导在网页上点的，经飞书转过来。链接里没有密钥，所以这里只收两件事：
+    把还没有去向的人标为「已优化」，撤回领导自己标的「已优化」。别的内容一律不收。"""
+    try:
+        p = urllib.parse.parse_qs(q if isinstance(q, str) else '', keep_blank_values=True, errors='strict')
+    except ValueError:
+        sys.exit('领导点的内容认不出来，已忽略')
+    name, status = (flat((p.get(k) or ['?'])[0]) for k in ('name', 'status'))
+    if status not in ('已优化', ''):
+        sys.exit('领导的链接只能标「已优化」')
+    row = person(name)[1]
+    if row['状态'] and (status or row.get('状态来源') != LEAD):
+        return print('这个人已经是「%s」%s，不改' % (row['状态'], '' if status else '，不是领导标的'))
+    set_status(name, status, '', LEAD)
 
 
 def set_advice(name, advice, reason, date):

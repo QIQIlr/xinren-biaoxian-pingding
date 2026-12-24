@@ -39,8 +39,10 @@
   };
   // ===== 管理模式：只有在网址后面加 #admin 并填过密钥的浏览器才有按钮，别人打开看不到 =====
   const REPO = 'QIQIlr/xinren-biaoxian-pingding', K = 'nv-admin-key', PEND = 'nv-pending', PENDCO = 'nv-pending-co', PENDADV = 'nv-pending-adv', DRAFT = 'nv-adv-draft';
-  const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-  const put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* 浏览器不允许保存时忽略 */ } };
+  let keeps = true; const mem = {};      // 浏览器不允许保存时（无痕模式等），先记在内存里，至少这一次打开期间有效
+  try { localStorage.setItem('nv-t', '1'); localStorage.removeItem('nv-t'); } catch (e) { keeps = false; }
+  const get = (k) => { if (!keeps) return k in mem ? mem[k] : null; try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const put = (k, v) => { if (!keeps) { if (v == null) delete mem[k]; else mem[k] = v; return; } try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* 存满了时忽略 */ } };
   const jst = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
   const pending = () => { try { return JSON.parse(get(PEND) || '{}') || {}; } catch (e) { return {}; } };
   const pendCo = () => { try { return JSON.parse(get(PENDCO) || '{}') || {}; } catch (e) { return {}; } };
@@ -48,6 +50,17 @@
   // 写到一半的建议理由：换去看别人、没有保存成功时都不会丢，下次点开还在
   const drafts = () => { try { return JSON.parse(get(DRAFT) || '{}') || {}; } catch (e) { return {}; } };
   const draft = (n, t) => { const d = drafts(); if (t) d[n] = t; else delete d[n]; put(DRAFT, Object.keys(d).length ? JSON.stringify(d) : null); };
+  // ===== 领导专用链接：网址后面带 #lead=…，打开一次以后，这个浏览器里每张卡片右上角多一个「标为已优化」 =====
+  // 点了以后发给飞书里的流程，由它转给后台（密钥在飞书里，网页和链接里都没有）。后台只收「已优化」和撤回领导自己标的，别的都改不了
+  const LEAD = 'nv-lead', LEADRE = /^[a-z0-9-]{2,40}\.[A-Za-z0-9_-]{16,64}$/;
+  const lead = () => { const v = get(LEAD); return v && LEADRE.test(v) ? v : ''; };
+  const takeLead = () => {
+    const m = /^#lead=(.*)$/.exec(location.hash); if (!m || !LEADRE.test(m[1])) return false;
+    put(LEAD, m[1]);
+    if (keeps) history.replaceState(null, '', location.pathname + location.search);      // 地址栏里不留，免得复制网址时一起发给别人
+    return true;
+  };
+  takeLead();
   const basePeople = src.people.data;
   // 刚点完、服务器还没更新好的这几分钟，先在本机按新状态显示。过了 10 分钟会重新打开一次最新网页核对：
   // 还是没变，说明没有保存成功，在页面顶部用红字提醒，不会悄悄变回去
@@ -64,8 +77,8 @@
     }
     if (changed) put(PEND, Object.keys(p).length ? JSON.stringify(p) : null);
     const seen = new Set();
-    const rows = basePeople.map((x) => { seen.add(x['姓名']); const q = p[x['姓名']]; return q ? Object.assign({}, x, { 状态: q.status || null, 状态日期: q.date || null }, q.status === '已留用' ? { 建议: null, 建议理由: null, 建议日期: null } : null) : x; });
-    for (const n in p) if (!seen.has(n)) rows.push({ 姓名: n, 状态: p[n].status || null, 状态日期: p[n].date || null });
+    const rows = basePeople.map((x) => { seen.add(x['姓名']); const q = p[x['姓名']]; return q ? Object.assign({}, x, { 状态: q.status || null, 状态日期: q.date || null, 状态来源: q.by || null }, q.status === '已留用' ? { 建议: null, 建议理由: null, 建议日期: null } : null) : x; });
+    for (const n in p) if (!seen.has(n)) rows.push({ 姓名: n, 状态: p[n].status || null, 状态日期: p[n].date || null, 状态来源: p[n].by || null });
     const merge = (n, o) => { const k = rows.findIndex((x) => x['姓名'] === n); if (k >= 0) rows[k] = Object.assign({}, rows[k], o); else rows.push(Object.assign({ 姓名: n }, o)); };
     const c = pendCo(); let cc = false;
     for (const n in c) {
@@ -105,6 +118,16 @@
     if (status === '已留用') { const v = pendAdv(); if (v[name]) { delete v[name]; put(PENDADV, Object.keys(v).length ? JSON.stringify(v) : null); } }   // 决定留下，建议跟着撤掉
     overlay();
   };
+  // 领导点的：status 只有「已优化」和空（撤回）。text 是飞书发给管理人的那句话，q 由飞书原样转给后台
+  const sendLead = async (name, status) => {
+    const [org, id] = lead().split('.'), date = status ? jst() : '';
+    const text = status ? '领导把「' + name + '」标为「已优化」。看板几分钟后更新，之后不再更新这个人的评定和数据。要改回来，在卡片右上角点「恢复评定」。' : '领导撤回了「' + name + '」的「已优化」。这个人回到名单，继续更新评定和数据。';
+    try {
+      // 飞书不让别的网站读它的回复，这里只知道有没有送出去；到底有没有保存成功，10 分钟后由 overlay 核对，没成功会用红字提醒
+      await fetch('https://' + org + '.feishu.cn/base/automation/webhook/event/' + id, { method: 'POST', mode: 'no-cors', credentials: 'omit', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ text, q: new URLSearchParams({ name, status }).toString() }) });
+    } catch (e) { throw new Error('网络连不上，请稍后再试'); }
+    const p = pending(); p[name] = { status, date, by: status ? '领导' : '', at: Date.now() }; put(PEND, JSON.stringify(p)); overlay();
+  };
   // 给领导的建议；advice 为空表示撤回。空白的处理方式和后台一致，这样才能核对有没有保存成功
   const tidy = (t) => String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f-\u009f\ufeff\s]+/g, ' ').trim();
   const sendAdv = async (name, advice, text) => {
@@ -118,6 +141,16 @@
   };
   const mk = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
   const btn = (text, fn, go) => { const b = mk('button', text, 'nv-act' + (go ? ' go' : '')); b.type = 'button'; b.addEventListener('click', fn); return b; };
+  // 移动之前再问一次；没有成功就回到原来的按钮，并写明原因
+  const askMove = (box, r, st, go, back) => {
+    const n = r['姓名'], ok = btn('确定', async () => {
+      ok.disabled = true; no.disabled = true; ok.textContent = '提交中…';
+      try { await go(n, st); window.dash.setParams({ who: n }); } catch (e) { back(e.message); }
+    }, true);
+    const no = btn('取消', () => back());
+    box.replaceChildren(mk('span', st ? '把' + n + '移到「' + st + '」？之后不再更新评定' : '把' + n + '移回名单，继续更新评定？'), ok, no);
+    ok.focus();
+  };
   let openAdv = null;      // 当前卡片上「填写建议」的入口
   window.NV_HOST = {
     canEdit: () => !!get(K),
@@ -189,24 +222,57 @@
       const idle = (msg) => {
         box.replaceChildren();
         if (msg) box.append(mk('span', msg, 'c-bad'));
-        if (r['去向']) box.append(btn('恢复评定', () => ask('')));
+        if (r['去向']) box.append(...(r['去向来源'] ? [mk('span', r['去向来源'] + '标记', 'nv-sub')] : []), btn('恢复评定', () => ask('')));
         else {
           if (!r['建议'] && r['最新月']) box.append(btn('建议优化', () => { if (openAdv) openAdv(); }));
           box.append(btn('已留用', () => ask('已留用')), btn('已优化', () => ask('已优化')));
         }
       };
-      const ask = (st) => {
-        const ok = btn('确定', async () => {
-          ok.disabled = true; no.disabled = true; ok.textContent = '提交中…';
-          try { await send(r['姓名'], st); window.dash.setParams({ who: r['姓名'] }); } catch (e) { idle(e.message); }
-        }, true);
-        const no = btn('取消', () => idle());
-        box.replaceChildren(mk('span', st ? '把' + r['姓名'] + '移到「' + st + '」？之后不再更新评定' : '把' + r['姓名'] + '移回名单，继续更新评定？'), ok, no);
-        ok.focus();
-      };
+      const ask = (st) => askMove(box, r, st, send, idle);
       if (pending()[r['姓名']]) box.append(mk('span', '已提交，约 2 分钟后所有人都能看到', 'nv-sub')); else idle();
       return box;
     },
+    // 领导用专用链接打开时：还没有去向的人可以标为「已优化」，自己标的可以撤回；别的一概没有
+    canMark: () => !get(K) && !!lead(),
+    mark: (r) => {
+      const box = mk('div', null, 'nv-acts'); box.setAttribute('aria-live', 'polite');
+      const idle = (msg) => {
+        box.replaceChildren();
+        if (msg) box.append(mk('span', msg, 'c-bad'));
+        if (!r['去向']) box.append(btn('标为已优化', () => askMove(box, r, '已优化', sendLead, idle)));
+        else if (r['去向来源'] === '领导') box.append(btn('撤回', () => askMove(box, r, '', sendLead, idle)));
+      };
+      if (pending()[r['姓名']]) box.append(mk('span', '已提交，约 3 分钟后所有人都能看到', 'nv-sub')); else idle();
+      return box;
+    },
+  };
+  // 管理页里的「给领导的链接」：贴一次飞书流程的 Webhook 地址，就生成链接并复制好
+  const leadPart = (msg) => {
+    const part = mk('div'), h = mk('h3', '给领导的链接', 'nv-h'), row = () => { const a = mk('div', null, 'nv-acts'); a.style.justifyContent = 'flex-start'; a.style.marginTop = '12px'; return a; };
+    part.style.marginTop = '24px'; part.append(h);
+    const redo = (m) => part.replaceWith(leadPart(m));
+    if (lead()) {
+      const url = location.origin + location.pathname + '#lead=' + lead(), a = row(), note = mk('span', msg || '', 'nv-sub'); note.setAttribute('role', 'status');
+      const copy = async () => {
+        try { await navigator.clipboard.writeText(url); note.textContent = '已复制，发给领导就行'; }
+        catch (e) { const i = mk('input', null, 'dash-select'); i.readOnly = true; i.value = url; i.style.minWidth = '240px'; i.setAttribute('aria-label', '给领导的链接'); note.replaceChildren(i); i.select(); }
+      };
+      part.append(mk('p', '领导打开这条链接，每个人的卡片右上角会多一个「标为已优化」，别的都改不了。谁拿到这条链接都能点，请只发给领导。', 'nv-sub'));
+      a.append(btn('复制链接', copy, true), btn('更换', () => { put(LEAD, null); redo(); }), note); part.append(a);
+      if (msg === '') copy();
+    } else {
+      part.append(mk('p', '打开飞书表格右上角「自动化」里的「领导标记已优化（勿删）」，复制其中的 Webhook 地址，贴到这里。', 'nv-sub'));
+      const f = mk('form', null, 'nv-acts'), i = mk('input', null, 'dash-select'), b = mk('button', '生成链接', 'nv-act go'), err = mk('span', '', 'c-bad');
+      f.style.justifyContent = 'flex-start'; f.style.marginTop = '12px'; b.type = 'submit'; err.setAttribute('role', 'alert');
+      i.type = 'password'; i.autocomplete = 'off'; i.placeholder = '粘贴 Webhook 地址'; i.setAttribute('aria-label', 'Webhook 地址'); i.style.minWidth = '240px'; i.style.minHeight = '40px';
+      f.addEventListener('submit', (e) => {
+        e.preventDefault(); const m = /^https:\/\/([a-z0-9-]+)\.feishu\.cn\/base\/automation\/webhook\/event\/([A-Za-z0-9_-]+)\/?$/.exec(i.value.trim());
+        if (!m || !LEADRE.test(m[1] + '.' + m[2])) { err.textContent = i.value.trim() ? '这不是飞书流程里的 Webhook 地址，请再复制一次' : ''; return; }
+        put(LEAD, m[1] + '.' + m[2]); redo('');
+      });
+      f.append(i, b, err); part.append(f);
+    }
+    return part;
   };
   const adminPanel = () => {
     const old = document.getElementById('nv-admin'); if (old) old.remove();
@@ -215,9 +281,9 @@
     const sec = mk('section', null, 'nv-panel'); sec.id = 'nv-admin';
     sec.append(mk('h3', '管理模式', 'nv-h'));
     if (get(K)) {
-      sec.append(mk('p', '这个浏览器已经开启。每个人的卡片右上角会有「建议优化」「已留用」「已优化」按钮，领导打开看不到按钮，只看得到结果。', 'nv-sub'));
+      sec.append(mk('p', '这个浏览器已经开启。每个人的卡片右上角会有「建议优化」「已留用」「已优化」按钮，别人用普通网址打开看不到按钮，只看得到结果。', 'nv-sub'));
       const a = mk('div', null, 'nv-acts'); a.style.justifyContent = 'flex-start'; a.style.marginTop = '12px';
-      a.append(btn('退出管理模式', () => { put(K, null); adminPanel(); run(); })); sec.append(a);
+      a.append(btn('退出管理模式', () => { put(K, null); adminPanel(); run(); })); sec.append(a, leadPart());
     } else {
       sec.append(mk('p', '填一次密钥就行，只保存在这个浏览器里。请不要在公用电脑上填。', 'nv-sub'));
       const f = mk('form', null, 'nv-acts'); f.style.justifyContent = 'flex-start'; f.style.marginTop = '12px';
@@ -234,26 +300,27 @@
   const when = (t) => { const d = new Date(Date.parse(t) + 9 * HOUR).toISOString(); return +d.slice(5, 7) + ' 月 ' + +d.slice(8, 10) + ' 日 ' + d.slice(11, 16); };
   // 会让数据变旧或不全的问题，领导也需要知道；快到期之类的提醒只给管理的人看
   const HARD = /^(event|sync|sync-late|sync-lost|sync-odd|wms|wms-old|build|pages)$/;
+  const lost = () => { const f = fails(); return Object.keys(f).map((n) => '把' + n + f[n] + '没有保存成功，请再点一次'); };      // 这个浏览器里点过、没有成功的
   const troubles = (all) => {
     const out = (live['问题'] || []).filter((x) => all || HARD.test(x.k)).map((x) => x.t), h = ago(live['最近对账']), k = ago(live['最近核对']), has = (q) => (live['问题'] || []).some((x) => x.k.startsWith(q));
     if (h != null && h > 26 && !has('wms')) out.push('自动更新已经 ' + Math.floor(h) + ' 小时没有运行，作业量停在 ' + when(live['最近对账']));
     if (k != null && k > 26 && !has('sync')) out.push('飞书已经 ' + Math.floor(k) + ' 小时没有送来核对数据，评定可能不全');
-    const f = all ? fails() : {}; for (const n in f) out.push('把' + n + f[n] + '没有保存成功，请再点一次');
-    return out;
+    return all ? out.concat(lost()) : out;
   };
   const banner = () => {
     const host = document.querySelector('.nv'); if (!host) return;
-    let el = document.getElementById('nv-alert'); const list = troubles(!!get(K));
+    let el = document.getElementById('nv-alert'); const admin = !!get(K), list = troubles(admin), mine = !admin && lead() ? lost() : [];
     const base = [live['最近对账'], live['最近核对']].filter(Boolean).sort()[0];
     // 领导看到的只说明数据截至什么时候，具体原因只给管理的人看
-    const key = get(K) ? list.join('|') : list.length ? 'stale' + base : '';
+    const key = admin ? list.join('|') : mine.join('|') + (list.length ? 'stale' + base : '');
     if (el && el.dataset.key === key) return;
     if (el) el.remove();
     if (!key) return;
     el = mk('section', null, 'nv-panel nv-alert'); el.id = 'nv-alert'; el.dataset.key = key; el.setAttribute('role', 'alert');
-    if (get(K)) {
-      el.append(mk('h3', '有 ' + list.length + ' 处需要处理', 'nv-h'));
-      const ul = mk('ul'); list.forEach((t) => ul.append(mk('li', t))); el.append(ul);
+    if (admin || mine.length) {
+      const say = admin ? list : mine;
+      el.append(mk('h3', '有 ' + say.length + ' 处' + (admin ? '需要处理' : '没有保存成功'), 'nv-h'));
+      const ul = mk('ul'); say.forEach((t) => ul.append(mk('li', t))); el.append(ul);
       if (Object.keys(fails()).length) { const a = mk('div', null, 'nv-acts'); a.style.justifyContent = 'flex-start'; a.append(btn('知道了', () => { put(FAIL, null); banner(); })); el.append(a); }
     } else { el.className = 'nv-panel nv-alert soft'; el.append(mk('p', '部分数据可能不是最新' + (base ? '，以下内容截至 ' + when(base) : '') + '。')); }
     host.insertBefore(el, host.children[1] || null);
@@ -287,7 +354,7 @@
   after = () => { banner(); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
   window.addEventListener('online', () => { lastTry = 0; look(); });
-  window.addEventListener('hashchange', adminPanel);
+  window.addEventListener('hashchange', () => { if (takeLead()) run(); adminPanel(); });
   document.addEventListener('DOMContentLoaded', () => { adminPanel(); restore(); look(); setInterval(look, 6e4); });
   window.__runDraws = run;
   let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(run, 150); });
