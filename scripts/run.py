@@ -69,7 +69,7 @@ def once(mode, extra):
     bad = []
     kind = os.environ.get('EVENT_ACTION', '')
     for name, key, why in {
-        'event': [('event', 'click' if kind.startswith(('set-', 'lead-')) else 'event', '')],
+        'event': [('event', 'click' if kind.startswith('set-') else 'event', '')],
         'sync': [('sync', 'sync', ''), ('wms', 'wms', ''), ('watch', 'build', '')],
         'wms': [('wms', 'wms', ''), ('watch', 'build', '')],
         'note': [],
