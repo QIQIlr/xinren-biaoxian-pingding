@@ -166,9 +166,9 @@
         sel.disabled = true; note.textContent = '';
         try { await sendCo([{ name, company: sel.value }]); window.dash.setParams({ who: name }); } catch (e) { sel.disabled = false; sel.value = ''; note.textContent = e.message; }
       });
-      box.append(sel, note); return box;
+      box.append(sel, mk('span', '每天 13 点自动补，也可以现在选', 'nv-sub'), note); return box;
     },
-    // 派遣会社自动同步：Claude 每晚去到岗登记表查，再用这两个入口写进来。missing 列出还缺的人；
+    // 派遣会社自动同步：Claude 每天 13 点去到岗登记表查，再用这两个入口写进来。missing 列出还缺的人；
     // fill 收查到的结果，会社名照登记表原样传就行（VUP_ 这类前缀、显示不全的省略号都认得）。已经填好的不会被改掉
     missing: () => (data('cards').data || []).filter((c) => c['最新月'] && c['派遣会社'] === '未知').map((c) => c['姓名']),
     fill: async (list) => {

@@ -431,8 +431,6 @@ dash.calc('qa', {
     if (none.length) push('提示', '在职但本月没有任何出勤记录：' + none.join('、'));
     const noTime = roster.filter((p) => String(p['时间来源']).startsWith('默认') && active.some((c) => c['姓名'] === p['姓名'])).map((p) => p['姓名']);
     if (noTime.length) push('提示', '没有排班时间，暂按 10:00–19:00 算：' + noTime.join('、'));
-    const noCo = active.filter((c) => c['派遣会社'] === '未知').map((c) => c['姓名']);
-    if (noCo.length) push('提示', '派遣会社未知：' + noCo.join('、'), true);
     const huge = active.flatMap((c) => (c['高异常'] || []).map((d) => c['姓名'] + ' ' + d));
     if (huge.length) push('需处理', '有一天的完成率超过 300%，可能是数字录错了（多打了一位？）：' + huge.join('、'));
     const inW = new Set(daily.map((r) => nm(r['姓名']))), inA = new Set(att.map((r) => nm(r['姓名'])));
@@ -442,6 +440,15 @@ dash.calc('qa', {
     const D2 = new Map(daily.map((r) => [nm(r['姓名']) + '|' + r['日期'], r]));
     const wEnd = daily.map((r) => String(r['日期'])).filter(okDate).sort().pop() || '';
     const back = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') - n * 864e5).toISOString().slice(0, 10);
+    // 缺派遣会社：每天 13 点自动去登记表查。查过以后还缺的才提醒，还没轮到的只列出来
+    const noCo = active.filter((c) => c['派遣会社'] === '未知').map((c) => c['姓名']);
+    if (noCo.length) {
+      const run = (new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16) >= '13:30' ? T : back(T, 1)).replace(/-/g, '') + '130000';   // 最近一次查完的时间
+      const since = (n) => evals.filter((e) => nm(e['姓名']) === n).map((e) => nm(e['提交时间']) || '0').sort()[0] || '0';
+      const left = noCo.filter((n) => since(n) < run), soon = noCo.filter((n) => since(n) >= run);
+      if (left.length) push('提示', '派遣会社没有自动补上（登记表里没查到，或者当时电脑没有开），可以在卡片上直接选：' + left.join('、'), true);
+      if (soon.length) push('提示', '还没有派遣会社，每天 13 点会自动去登记表查：' + soon.join('、'));
+    }
     const from = back(T, 14), cutM = new Map(roster.map((p) => [p['姓名'], p['状态日期'] || '9999']));
     const lastE = new Map();
     evals.forEach((e) => { const d = String(e['评定日期']); if (nm(e['来源']) !== '补录' && okDate(d) && d >= from && d < T && d <= wEnd && d <= (cutM.get(nm(e['姓名'])) || '9999')) lastE.set(nm(e['姓名']) + '|' + d, e); });

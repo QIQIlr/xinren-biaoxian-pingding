@@ -49,5 +49,5 @@ if (prev && !process.env.NO_COMPARE) {
   if (lost('att') > 0) fail('考勤记录少了 ' + lost('att') + ' 条');
 }
 if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, JSON.stringify({ cards, qa }, null, 1));
-if (process.env.QA) fs.writeFileSync(process.env.QA, JSON.stringify(qa.filter((q) => q['提醒']).map((q) => q['内容'])));
+if (process.env.QA) fs.writeFileSync(process.env.QA, JSON.stringify({ 需要核对: qa.filter((q) => q['提醒']).map((q) => q['内容']), 缺会社: cards.filter((c) => c['派遣会社'] === '未知' && !c['去向']).map((c) => c['姓名']) }));
 console.log('检查通过：' + cards.length + ' 人，' + evals.length + ' 条评定，' + qa.length + ' 条提示');

@@ -679,10 +679,10 @@ def build(out=None):
 
 def finish():
     """把检查结果写成一句话，飞书每天来读这个文件。"""
-    qa = read_json(os.environ.get('QA_OUT', ''), []) if os.environ.get('QA_OUT') else None
+    qa = read_json(os.environ['QA_OUT'], None) if os.environ.get('QA_OUT') else None
     s = status()
     if qa is not None:
-        s['需要核对'] = qa
+        s.update({k: qa[k] for k in ('需要核对', '缺会社')})       # 缺会社：每天 13 点的自动同步读这一项
     ps = [x['t'] for x in s.get('问题', [])]
     qa = s.get('需要核对', [])
     s['状态'] = '有问题' if ps else '需要核对' if qa else '正常'
