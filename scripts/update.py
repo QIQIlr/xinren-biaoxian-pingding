@@ -682,11 +682,13 @@ def finish():
     qa = read_json(os.environ['QA_OUT'], None) if os.environ.get('QA_OUT') else None
     s = status()
     if qa is not None:
-        s.update({k: qa[k] for k in ('需要核对', '缺会社')})       # 缺会社：每天 13 点的自动同步读这一项
+        s.update({k: qa[k] for k in ('需要核对', '缺会社')})       # 缺会社：同步派遣会社时读这一项
     ps = [x['t'] for x in s.get('问题', [])]
     qa = s.get('需要核对', [])
     s['状态'] = '有问题' if ps else '需要核对' if qa else '正常'
-    s['内容'] = '；'.join(['【程序】' + x for x in ps] + ['【数据】' + x for x in qa]) or '没有发现问题'
+    # 飞书提醒里顺便写上怎么做；网页上领导也看得到，只写事实
+    todo = lambda x: x + '（在 Claude 里说「同步派遣会社」，就会去登记表查）' if x.startswith('没有派遣会社：') else x
+    s['内容'] = '；'.join(['【程序】' + x for x in ps] + ['【数据】' + todo(x) for x in qa]) or '没有发现问题'
     # date：飞书核对和 WMS 对账都完成的那一天；飞书早晚各看一次，不是今天就说明有环节停了
     s.update(date=min(s.get('最近核对', ''), s.get('最近对账', ''))[:10], state='bad' if ps else 'check' if qa else 'ok', text=s['内容'].replace('"', '”'))      # 飞书工作流读这三项
     write(STATUS, dump(s))
