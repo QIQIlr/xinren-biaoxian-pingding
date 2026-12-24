@@ -31,6 +31,15 @@ for (const c of cards) { const want = (label.get(c['姓名']) || { v: '未评定
 // ---- 独立重算二：有 WMS 记录的日子，看板上的作业量必须就是 WMS 的数 ----
 const W = new Map(daily.map((r) => [r['姓名'] + '|' + r['日期'], r]));
 for (const r of days) { const w = W.get(r['姓名'] + '|' + r['日期']); if (w) { for (const k of ['拣货包裹', '增值任务', '上架件数']) if (+r[k] !== +(w[k] || 0)) fail('作业量和 WMS 不一致：' + r['姓名'] + ' ' + r['日期']); } else if (r['来源'] !== '组长填写') fail('作业量没有来源：' + r['姓名'] + ' ' + r['日期']); }
+// ---- 独立重算二之二：WMS 的每一条记录，日历上都要写出来，做了几种活就写几种（移走以后的除外）----
+const cal = new Map(all.flatMap((c) => c['月历'].map((d) => [c['姓名'] + '|' + d['日期'], d])));
+const roll = new Set([...people.map((p) => p['姓名']), ...evals.map((e) => e['姓名'])]);     // 改过名字、已经不在名单里的，下次对账会自动清掉
+for (const [k, w] of W) {
+  const [n, d] = k.split('|'); if (!roll.has(n) || d > ((P.get(n) || {})['状态日期'] || '9999')) continue;
+  const c = cal.get(k); if (!c || !c['来了']) fail('WMS 有记录，日历上没有：' + k.replace('|', ' '));
+  const want = { 拣货: +w['拣货包裹'], 增值: +w['增值任务'], 上架: +w['上架件数'] }, got = Object.fromEntries(c['做'].map((x) => [x[0], x[1]]));
+  for (const t in want) if ((got[t] || 0) !== (want[t] || 0)) fail('日历上的' + t + '和 WMS 不一致：' + k.replace('|', ' '));
+}
 // ---- 独立重算三：完成率必须是正常的数字 ----
 for (const r of days) if (r['达成率'] != null && !(r['达成率'] >= 0 && r['达成率'] < 100000)) fail('完成率算不出来：' + r['姓名'] + ' ' + r['日期']);
 // ---- 独立重算四：「建议优化」的人，名单和卡片必须对得上，一个不多一个不少 ----

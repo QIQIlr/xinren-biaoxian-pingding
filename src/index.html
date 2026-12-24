@@ -157,6 +157,8 @@
 /* 数字本身绝不折断；空间实在不够时（浏览器字号调得很大），单位「件/单」才换到下一行，格子跟着长高 */
 .nv-cd .q .n,.nv-cd .q .u{white-space:nowrap}
 .nv-cd .q .u{display:inline-block}
+.nv-cd .q .s{display:flex;flex-wrap:wrap;gap:0 4px;font-size:clamp(10px,calc((100cqi - 36px) / 7 / 6),11px);line-height:1.3;font-weight:400;letter-spacing:0}
+.nv-cd .q .s span{white-space:nowrap}
 .nv-cd .q.long{font-size:clamp(10px,calc((100cqi - 36px) / 7 / 5.2),13px);letter-spacing:-.02em}
 .nv-cd.came{color:#fff;border-color:transparent}
 .nv-cd.came .d{color:rgba(255,255,255,.88)}
@@ -263,7 +265,7 @@
         <tr><th>班型</th><td>12 点以后上班算下午班，14 点以前下班算上午班，其余算全天班</td></tr>
         <tr><th>加班</th><td>考勤表里的加班小时，或当天实工时超出排班工时的部分</td></tr>
         <tr><th>调岗 / 支援</th><td>组别以当天 WMS 里主要做的作业为准；连续 2 天以上在另一个组算调岗，只去 1 天又回来算支援</td></tr>
-        <tr><th>补充作业量</th><td>组长交评定后先用「效率指标」；WMS 看板每天自动核对，某天 WMS 有这个人的记录就用 WMS，没有（还没更新、查不到或用了别人账号）就用效率指标；效率指标填 5 以下的（比如只做分货打货时填的 1）当作没有计件，不算进完成率</td></tr>
+        <tr><th>补充作业量</th><td>组长交评定后先用「效率指标」；WMS 看板每天自动核对，某天 WMS 有这个人的记录就用 WMS，没有（还没更新、查不到或用了别人账号）就用效率指标；评定里写的「当天效率指标」也一样，WMS 有记录就显示 WMS 的数；同一天做了两种活的，日历和每日明细里都会写出来；效率指标填 5 以下的（比如只做分货打货时填的 1）当作没有计件，不算进完成率</td></tr>
         <tr><th>异常日</th><td>系统作业时长和打卡工时差得多，或平均每单件数特别少的日子，在每日明细里标出</td></tr>
         <tr><th>考勤覆盖</th><td>考勤表开始之前和之后的日子，以及考勤表里完全没有的人，都不算「无打卡记录」，日历上不标白点</td></tr>
         <tr><th>录入规则</th><td>同一天的多条评定，按表格里的先后，后面的算最新；同一天交了两次问卷，作业量只用最后一次；日期填成未来的不参与统计；效率指标里的「30单」这类写法会自动取数字；以上情况都会在下面的「数据检查」里提示</td></tr>
@@ -297,6 +299,9 @@ window.NV = {
   // 去向：点了之后移到单独的分组，之后的评定和数据不再更新
   done: ['已留用', '已优化'],
   md: (d) => +String(d).slice(5, 7) + '/' + +String(d).slice(8),
+  // 一天里做过的每一种作业，主要的排前面：[['拣货', 168, '件'], ['增值', 18, '单']]
+  did: (r) => [['拣货', '拣货包裹', '件'], ['增值', '增值任务', '单'], ['上架', '上架件数', '件']].map(([k, f, u]) => [k, +r[f] || 0, u]).filter((x) => x[1] > 0).sort((a, b) => (b[0] === r['主要作业']) - (a[0] === r['主要作业'])),
+  didText: (a) => a.map((x) => x[0] + ' ' + x[1] + ' ' + x[2]).join(' + '),
 };
 dash.calc('roster', {
   inputs: ['people', 'evals'],
@@ -554,9 +559,8 @@ dash.calc('cards', {
         const src = myEv.filter((e) => e['班次'] && wkStart(String(e['评定日期'])) <= wkStart(iso)).pop();
         const plan = src ? parseDays(src['班次']) : myEv.some((e) => e['班次']) ? null : parseDays(p['排班星期']);
         const w = byDate.get(iso), ar = aByDate.get(iso);
-        const amt = w ? (w['主要作业'] === '拣货' ? (+w['拣货包裹'] || 0) + '件' : w['主要作业'] === '增值' ? (+w['增值任务'] || 0) + '单' : '上架') : '';
         const ot = ar ? Math.max(+ar['加班'] || 0, (ar['实工时'] === '' || ar['实工时'] == null ? 0 : +ar['实工时']) - NV.slot(p, iso).work) : 0;
-        month.push({ 日期: iso, 星期: wd, 来了: came.has(iso), 打卡: attSet.has(iso), 有考勤: anyA.length > 0 && iso >= attStart && iso <= attEnd, 排班: !!(plan && plan.has(cn[wd])) && !(cut && iso > mEnd), 量: amt, 未到: iso > mEnd, 加班: Math.round(Math.max(0, ot) * 100) / 100, 下班打卡: ar ? nm(ar['下班打卡']) : '' });
+        month.push({ 日期: iso, 星期: wd, 来了: came.has(iso), 打卡: attSet.has(iso), 有考勤: anyA.length > 0 && iso >= attStart && iso <= attEnd, 排班: !!(plan && plan.has(cn[wd])) && !(cut && iso > mEnd), 做: w ? NV.did(w) : [], 未到: iso > mEnd, 加班: Math.round(Math.max(0, ot) * 100) / 100, 下班打卡: ar ? nm(ar['下班打卡']) : '' });
       }
       // 只给这个月有任何记录的人出一行；最新月份所有在职的人都出一行
       if (MON !== END.slice(0, 7) && !came.size && !myEv.some((e) => inMon(e['评定日期']))) continue;
@@ -744,7 +748,7 @@ dash.calc('cards', {
       .style('fill', (r) => col(r['达成率']))
       .on('pointerenter pointermove', (ev, r) => {
         const bb = box.getBoundingClientRect();
-        tip.textContent = NV.md(r['日期']) + ' ' + r['主要作业'] + ' ' + (r['主要作业'] === '拣货' ? r['拣货包裹'] + ' 件' : r['增值任务'] + ' 单') + ' · 达到标准的 ' + r['达成率'].toFixed(0) + '%' + (r['异常'] ? ' · ' + r['异常'] : '');
+        tip.textContent = NV.md(r['日期']) + ' ' + NV.didText(NV.did(r)) + ' · 达到标准的 ' + r['达成率'].toFixed(0) + '%' + (r['异常'] ? ' · ' + r['异常'] : '');
         tip.hidden = false;
         let lx = ev.clientX - bb.left + 10; if (lx + 200 > bb.width) lx = Math.max(0, lx - 210);
         tip.style.left = lx + 'px'; tip.style.top = (ev.clientY - bb.top - 30) + 'px';
@@ -755,8 +759,7 @@ dash.calc('cards', {
   };
 
   const dayChip = (r) => {
-    const amount = r['主要作业'] === '拣货' ? r['拣货包裹'] + ' 件' : r['主要作业'] === '增值' ? r['增值任务'] + ' 单' : '上架 ' + r['上架件数'] + ' 件';
-    const c = tx('span', NV.md(r['日期']) + ' ' + r['主要作业'] + ' ' + amount + (r['达成率'] != null ? ' · ' + r['达成率'].toFixed(0) + '%' : ''), 'nv-day' + (r['异常'] ? ' flag' : ''));
+    const c = tx('span', NV.md(r['日期']) + ' ' + NV.didText(NV.did(r)) + (r['达成率'] != null ? ' · ' + r['达成率'].toFixed(0) + '%' : ''), 'nv-day' + (r['异常'] ? ' flag' : ''));
     if (r['达成率'] != null) c.style.color = col(r['达成率']);
     if (r['异常']) c.title = r['异常'];
     return c;
@@ -778,14 +781,19 @@ dash.calc('cards', {
       // 件数：数字和单位分开，格子很窄（手机）时只显示数字
       const q = tx('span', null, 'q');
       if (d['来了']) {
-        const m = String(d['量'] || '').match(/^(\d+)(件|单)$/);
-        if (m) { q.append(tx('span', m[1], 'n'), tx('span', m[2], 'u')); if (m[1].length >= 4) q.classList.add('long'); }
-        else q.textContent = d['量'] || '—';
+        const [m, ...more] = d['做'];
+        if (m) { q.append(tx('span', String(m[1]), 'n'), tx('span', m[2], 'u')); if (m[1] >= 1000) q.classList.add('long'); }
+        else q.textContent = '—';
+        // 同一天还做了别的活，用小字写在下面；只有上架的日子写明是上架
+        const s = tx('span', null, 's');
+        if (m && m[0] === '上架') s.append(tx('span', '上架'));
+        more.forEach((x) => s.append(tx('span', '+' + (x[0] === '上架' ? '上架' + x[1] : x[1] + x[2]))));
+        if (s.childNodes.length) q.append(s);
       }
       c.append(q);
       if (d['来了'] && !d['打卡'] && d['有考勤'] !== false) c.append(tx('span', null, 'nc'));
       if (d['加班'] > 0) c.classList.add('otd');
-      c.title = NV.md(d['日期']) + (d['来了'] ? ' 来上班' + (d['量'] ? '，' + d['量'] : '') + (d['打卡'] ? '' : d['有考勤'] === false ? '（考勤表不含这一天）' : '（没有打卡记录，按作业记录或组长反馈算）') : d['未到'] ? '' : ' 没来') + (d['排班'] ? ' · 排班日' : '') + (d['加班'] > 0 ? ' · 加班 ' + d['加班'] + ' 小时（下班打卡 ' + d['下班打卡'] + '）' : '');
+      c.title = NV.md(d['日期']) + (d['来了'] ? ' 来上班' + (d['做'].length ? '，' + NV.didText(d['做']) : '') + (d['打卡'] ? '' : d['有考勤'] === false ? '（考勤表不含这一天）' : '（没有打卡记录，按作业记录或组长反馈算）') : d['未到'] ? '' : ' 没来') + (d['排班'] ? ' · 排班日' : '') + (d['加班'] > 0 ? ' · 加班 ' + d['加班'] + ' 小时（下班打卡 ' + d['下班打卡'] + '）' : '');
       grid.append(c);
     }
     box.append(grid);
@@ -854,6 +862,15 @@ dash.calc('cards', {
       .sort((a, b) => NV.cmp(String(b[0]['评定日期']), String(a[0]['评定日期'])) || b[1] - a[1]).map(([e]) => e);
     // 组长交这条评定的时间（日本时间）：20261224192358 → 12/24 19:23；最早几天补录的没有留下时间
     const sentAt = (e) => { const m = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)/.exec(String(e['提交时间'] || '')); return m ? { iso: m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + '+09:00', text: +m[2] + '/' + +m[3] + ' ' + m[4] + ':' + m[5] } : null; };
+    // 当天 WMS 有这个人的记录，就写 WMS 的数；组长填的不一样时，放在鼠标提示里
+    const wmsOf = new Map(dd.data.filter((x) => x['姓名'] === r['姓名'] && x['来源'] !== '组长填写').map((x) => [String(x['日期']), x]));
+    const metric = (e) => {
+      const v = String(e['效率指标'] == null ? '' : e['效率指标']).trim(), w = wmsOf.get(String(e['评定日期']));
+      const n = v && w ? +w[NV.grp(e['组别']) === '增值' ? '增值任务' : '拣货包裹'] || 0 : 0;
+      const el = tx('span', '当天效率指标 ' + (n || v), 'sep');
+      if (n && n !== NV.num(v)) el.title = '组长填的是 ' + v + '，WMS 的记录是 ' + n;
+      return v ? el : '';
+    };
     const quote = (e) => {
       const q = tx('blockquote', null, 'nv-quote');
       const who = tx('span', null, 'who');
@@ -861,7 +878,8 @@ dash.calc('cards', {
       const lab = tx('b', null, st ? 'c-' + (NV.cls[st] || 'none') : '');
       if (st) lab.append(icon(st)); lab.append(document.createTextNode(st || '组长评语'));
       who.append(lab);
-      [NV.md(e['评定日期']), e['组别'], e['效率指标'] != null && e['效率指标'] !== '' ? '当天效率指标 ' + e['效率指标'] : ''].filter(Boolean).forEach((t) => who.append(tx('span', t, 'sep')));
+      [NV.md(e['评定日期']), e['组别']].filter(Boolean).forEach((t) => who.append(tx('span', t, 'sep')));
+      who.append(metric(e));
       const at = sentAt(e), upd = tx(at ? 'time' : 'span', at ? '更新于 ' + at.text : '更新时间没有记录', 'upd');
       if (at) upd.dateTime = at.iso;
       who.append(upd);
