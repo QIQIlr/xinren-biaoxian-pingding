@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, 'data')
 FEISHU = os.path.join(DATA, 'feishu')
 JST = datetime.timezone(datetime.timedelta(hours=9))
-EVAL_F = ['评定日期', '姓名', '组别', '综合评定', '组长评语', '效率指标', '班次', '工作时间段', '来源']
+EVAL_F = ['评定日期', '姓名', '组别', '综合评定', '组长评语', '效率指标', '班次', '工作时间段', '来源', '提交时间']
 DAILY_F = ['姓名', '日期', '星期', '主要作业', '拣货包裹', '拣货任务', '增值包裹', '增值任务', '上架件数', '在岗时长', '区域']
 PEOPLE_F = ['姓名', '所在组', '排班星期', '上班', '下班', '排班时长', '工作时长', '说明', '派遣会社', '状态', '状态日期', '建议', '建议理由', '建议日期']
 DONE = ('已留用', '已优化')

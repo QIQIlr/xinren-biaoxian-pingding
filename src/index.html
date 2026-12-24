@@ -83,18 +83,12 @@
 .nv-side{display:flex;flex-direction:column;align-items:flex-end;gap:var(--s2);max-width:100%}
 .nv-acts{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--s2);font-size:var(--t-cap);line-height:1.5}
 .nv-act{all:unset;box-sizing:border-box;min-height:36px;display:inline-flex;align-items:center;padding:6px 14px;border-radius:999px;border:1px solid var(--line);font-size:var(--t-cap);line-height:1.4;transition:background-color 150ms ease,border-color 150ms ease,transform 160ms var(--ease-out)}
-.nv-cofill{margin-bottom:var(--s4)}
 .nv-panel.nv-alert{border-color:var(--bad);border-left-width:4px}
 .nv-alert .nv-h{color:var(--bad)}
 .nv-alert ul{margin:var(--s2) 0 0;padding-left:1.2em}
 .nv-alert li{margin:var(--s1) 0;overflow-wrap:anywhere}
 .nv-alert p{margin:0}
 .nv-panel.nv-alert.soft{border-color:var(--warn);padding-block:var(--s3)}
-.nv-coin{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-top:var(--s3)}
-.nv-paste{font:inherit;flex:1 1 280px;min-width:0;min-height:44px;padding:10px 12px;border:1px dashed var(--muted);border-radius:var(--r-md,10px);background:var(--bg);color:var(--fg);resize:none;overflow:hidden}
-.nv-paste:focus{outline:2px solid var(--fg);outline-offset:1px}
-.nv-coout{display:grid;gap:4px;font-size:var(--t-cap);line-height:1.6}
-.nv-coout:not(:empty){margin-top:var(--s3)}
 .nv-co{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--s2);vertical-align:middle}
 .nv-co .dash-select{min-height:36px;max-width:100%}
 .nv-act.go{background:var(--fg);border-color:var(--fg);color:var(--bg)}
@@ -118,7 +112,8 @@
 .nv-quote{margin:0;max-width:68ch;padding:var(--s3) var(--s4);border-left:3px solid var(--line);background:var(--bg);border-radius:0 var(--r-md) var(--r-md) 0;font-size:var(--t-body);line-height:1.75;overflow-wrap:anywhere}
 .nv-quote .who{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;font-size:var(--t-cap);line-height:1.5;color:var(--muted);margin-bottom:var(--s1)}
 .nv-quote .who b{display:inline-flex;align-items:center;gap:4px}
-.nv-quote .who .sep{white-space:nowrap}
+.nv-quote .who .sep,.nv-quote .who .upd{white-space:nowrap}
+.nv-quote .who .upd{margin-left:auto}
 .nv-stack{display:flex;flex-direction:column;gap:var(--s2);margin-top:var(--s2)}
 
 /* 折叠区（历史评定、每日明细、底部面板） */
@@ -226,6 +221,7 @@
   .nv-done{margin-top:0;padding-top:0;border-top:none}
   .nv-done-btn{width:auto;border:1px dashed var(--line)}
   .nv-side{align-items:flex-start}
+  .nv-quote .who .upd{margin-left:0}
   .nv-panel{padding:var(--s3) var(--s4)}
   .nv-rules-tbl th{width:auto;white-space:normal;padding-right:var(--s3)}
 }
@@ -254,7 +250,7 @@
       <tbody>
         <tr><th>数据来源</th><td>组长评定：新人表现评定问卷的「评定结果」表<br>作业量：WMS 看板「绩效」个人查询（每天的件数、单数、作业时长、组别）<br>出勤：考勤表的上下班打卡和实工时</td></tr>
         <tr><th>统计期间</th><td data-draw="period" data-source="days att evals"></td></tr>
-        <tr><th>组长评语</th><td>问卷里的评定和单独补录的评语都按日期列出，默认显示最新一条；综合评定标签和左边名单的分类，一律以日期最新的一次「综合评定」为准，不管以前评的是什么（「建议优化」「已留用」「已优化」除外）</td></tr>
+        <tr><th>组长评语</th><td>问卷里的评定和单独补录的评语都按日期列出，默认显示最新一条；综合评定标签和左边名单的分类，一律以日期最新的一次「综合评定」为准，不管以前评的是什么（「建议优化」「已留用」「已优化」除外）。每条右边的「更新于」是组长提交问卷的时间（日本时间），之后在飞书里改内容，这个时间不会变；12 月 17 日以前补录的没有留下时间</td></tr>
         <tr><th>去留判断</th><td>以组长的综合评定为准；完成率和出勤只作参考</td></tr>
         <tr><th>出勤</th><td>打卡记录、WMS 作业记录、组长评定，三样中任何一样有记录就算当天出勤；不在排班里但来了也算</td></tr>
         <tr><th>排班</th><td>以组长评定里填的班次为准，从交评定的那一周开始生效；和实际出勤对不上时，以实际出勤为准</td></tr>
@@ -263,7 +259,7 @@
         <tr><th>建议优化</th><td>看过表现以后给领导的建议，排在名单最上面，卡片上写有日期和理由；还不是最后的决定，人仍在名单里，评定和数据照常更新。决定以后再移到「已优化」或「已留用」</td></tr>
         <tr><th>已留用</th><td>通过考察、确定留下的人。移过去以后不再更新评定和数据，也不再催组长评定</td></tr>
         <tr><th>已优化</th><td>公司已优化、不再来现场的人。移过去以后不再更新评定和数据；如果之后又有新记录，「数据检查」会提示</td></tr>
-        <tr><th>派遣会社</th><td>取考勤表里这个人最近一条记录的派遣公司，去掉前面的英文代码；考勤里没有的人用人员表里补充的派遣会社，都没有显示「未知」</td></tr>
+        <tr><th>派遣会社</th><td>取考勤表里这个人最近一条记录的派遣公司，去掉前面的英文代码；考勤里没有的人，到派遣的到岗登记表里查；都没有显示「未知」</td></tr>
         <tr><th>班型</th><td>12 点以后上班算下午班，14 点以前下班算上午班，其余算全天班</td></tr>
         <tr><th>加班</th><td>考勤表里的加班小时，或当天实工时超出排班工时的部分</td></tr>
         <tr><th>调岗 / 支援</th><td>组别以当天 WMS 里主要做的作业为准；连续 2 天以上在另一个组算调岗，只去 1 天又回来算支援</td></tr>
@@ -855,6 +851,8 @@ dash.calc('cards', {
     // 新的在前：先按日期，同一天按表格里的先后（后录入的算更新），和左边分类用的是同一个顺序
     const myEv = evals.map((e, i) => [e, i]).filter(([e]) => String(e['姓名']).trim() === r['姓名'] && String(e['组长评语'] || '').trim() && NV.isDate(e['评定日期']) && String(e['评定日期']) <= r['截止'])
       .sort((a, b) => NV.cmp(String(b[0]['评定日期']), String(a[0]['评定日期'])) || b[1] - a[1]).map(([e]) => e);
+    // 组长交这条评定的时间（日本时间）：20261224192358 → 12/24 19:23；最早几天补录的没有留下时间
+    const sentAt = (e) => { const m = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)/.exec(String(e['提交时间'] || '')); return m ? { iso: m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + '+09:00', text: +m[2] + '/' + +m[3] + ' ' + m[4] + ':' + m[5] } : null; };
     const quote = (e) => {
       const q = tx('blockquote', null, 'nv-quote');
       const who = tx('span', null, 'who');
@@ -863,6 +861,9 @@ dash.calc('cards', {
       if (st) lab.append(icon(st)); lab.append(document.createTextNode(st || '组长评语'));
       who.append(lab);
       [NV.md(e['评定日期']), e['组别'], e['效率指标'] != null && e['效率指标'] !== '' ? '当天效率指标 ' + e['效率指标'] : ''].filter(Boolean).forEach((t) => who.append(tx('span', t, 'sep')));
+      const at = sentAt(e), upd = tx(at ? 'time' : 'span', at ? '更新于 ' + at.text : '更新时间没有记录', 'upd');
+      if (at) upd.dateTime = at.iso;
+      who.append(upd);
       q.append(who, document.createTextNode(String(e['组长评语'])));
       return q;
     };
