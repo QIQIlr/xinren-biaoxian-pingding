@@ -288,7 +288,15 @@
     if (live['版本'] && live['版本'] !== STATUS['版本'] && live['更新'] > STATUS['更新']) renew(live['版本']);
   };
   // ===== 右上角的两个同步按钮（只有管理模式能看到）=====
-  const WAIT = 'nv-wms', DONE = 'nv-wms-ok', LINK = 'nv-co-link', HELPER = 1;
+  const WAIT = 'nv-wms', DONE = 'nv-wms-ok', LINK = 'nv-co-link', HELPER = 1, ISBASE = /^https:\/\/[a-z0-9-]+\.feishu\.cn\/base\/[A-Za-z0-9]+\?(.*&)?table=/;
+  // 网址后面带 #colink=登记表网址 打开一次，就把登记表的网址存进这个浏览器，省得手动粘贴；没有密钥的浏览器不存
+  const takeLink = () => {
+    const m = /^#colink=(.+)$/.exec(location.hash); if (!m) return;
+    let v = ''; try { v = decodeURIComponent(m[1]); } catch (e) { /* 网址不完整，不存 */ }
+    history.replaceState(null, '', location.pathname + location.search);
+    if (!get(K) || !ISBASE.test(v)) return;
+    put(LINK, v); if (helper() < HELPER) setup(true);
+  };
   const latestStatus = async () => { try { const r = await fetch('status.json?t=' + Date.now(), { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch (e) { return null; } };
   const wmsBad = (s) => (s['问题'] || []).find((x) => x.k === 'wms') || {};
   const mdhm = (t) => +t.slice(5, 7) + '/' + +t.slice(8, 10) + (t.length > 10 ? ' ' + t.slice(11, 16) : '');
@@ -393,7 +401,7 @@
       f.style.justifyContent = 'flex-start'; f.style.marginTop = '12px'; i.type = 'url'; i.placeholder = 'https://….feishu.cn/base/…'; i.setAttribute('aria-label', '登记表的链接'); i.style.minWidth = '280px'; i.style.minHeight = '40px';
       f.addEventListener('submit', (e) => {
         e.preventDefault(); const v = i.value.trim();
-        if (!/^https:\/\/[a-z0-9-]+\.feishu\.cn\/base\/[A-Za-z0-9]+\?(.*&)?table=/.test(v)) { err.textContent = '这不像登记表的网址，要在飞书里打开那张表以后再复制'; return; }
+        if (!ISBASE.test(v)) { err.textContent = '这不像登记表的网址，要在飞书里打开那张表以后再复制'; return; }
         put(LINK, v); setup(false); syncCo();
       });
       f.append(i, b, btn('取消', () => setup(false)), err); sec.append(f); requestAnimationFrame(() => i.focus());
@@ -403,8 +411,8 @@
   after = () => { banner(); tools(); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
   window.addEventListener('online', () => { lastTry = 0; look(); });
-  window.addEventListener('hashchange', adminPanel);
-  document.addEventListener('DOMContentLoaded', () => { adminPanel(); restore(); look(); setInterval(look, 6e4); });
+  window.addEventListener('hashchange', () => { takeLink(); adminPanel(); });
+  document.addEventListener('DOMContentLoaded', () => { takeLink(); adminPanel(); restore(); look(); setInterval(look, 6e4); });
   window.__runDraws = run;
   let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(run, 150); });
 })();
