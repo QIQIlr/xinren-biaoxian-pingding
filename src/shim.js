@@ -1,6 +1,7 @@
 (function(){
   const STATUS = __STATUS__;
   const RAW = __RAW__;
+  window.NV_STATUS = STATUS;
   // 标准 CSV 解析：支持引号、引号里的逗号、换行和 "" 转义
   const parse = (t) => {
     t = t.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -118,6 +119,8 @@
   };
   const mk = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
   const btn = (text, fn, go) => { const b = mk('button', text, 'nv-act' + (go ? ' go' : '')); b.type = 'button'; b.addEventListener('click', fn); return b; };
+  const latest = () => (data('cards').data || []).filter((c) => c['最新月']);
+  const coName = (t) => String(t || '').trim().replace(/^[A-Za-z0-9]+_/, '');      // VUP_バリューアップ → バリューアップ
   let openAdv = null;      // 当前卡片上「填写建议」的入口
   window.NV_HOST = {
     canEdit: () => !!get(K),
@@ -168,13 +171,13 @@
       });
       box.append(sel, note); return box;
     },
-    // 用户说「同步派遣会社」时，Claude 去到岗登记表查，再用这两个入口写进来。missing 列出还缺的人；
+    // 不用小助手、由 Claude 代查时，用这两个入口写进来。missing 列出还缺的人；
     // fill 收查到的结果，会社名照登记表原样传就行（VUP_ 这类前缀、显示不全的省略号都认得）。已经填好的不会被改掉
-    missing: () => (data('cards').data || []).filter((c) => c['最新月'] && c['派遣会社'] === '未知').map((c) => c['姓名']),
+    missing: () => latest().filter((c) => c['派遣会社'] === '未知').map((c) => c['姓名']),
     fill: async (list) => {
-      const cos = src.companies.data.map((x) => x['名称']), cards = (data('cards').data || []).filter((c) => c['最新月']), ok = [], no = [];
+      const cos = src.companies.data.map((x) => x['名称']), cards = latest(), ok = [], no = [];
       for (const x of Array.isArray(list) ? list : []) {
-        const n = String(x.name || '').replace(/\s+/g, ''), c = cards.find((y) => y['姓名'] === n), t = String(x.company || '').trim().replace(/^[A-Za-z0-9]+_/, '').replace(/\s*(…|\.{2,})$/, '');
+        const n = String(x.name || '').replace(/\s+/g, ''), c = cards.find((y) => y['姓名'] === n), t = coName(x.company).replace(/\s*(…|\.{2,})$/, '');
         let hit = cos.filter((y) => y === t); if (!hit.length && t.length > 3) hit = cos.filter((y) => y.startsWith(t));
         if (!c) no.push(n + '：名单里没有这个人');
         else if (hit.length !== 1) no.push(n + '：看板里没有「' + x.company + '」这家会社');
@@ -215,9 +218,9 @@
     const sec = mk('section', null, 'nv-panel'); sec.id = 'nv-admin';
     sec.append(mk('h3', '管理模式', 'nv-h'));
     if (get(K)) {
-      sec.append(mk('p', '这个浏览器已经开启。每个人的卡片右上角会有「建议优化」「已留用」「已优化」按钮，领导打开看不到按钮，只看得到结果。', 'nv-sub'));
+      sec.append(mk('p', '这个浏览器已经开启。页面右上角有两个同步按钮，每个人的卡片右上角有「建议优化」「已留用」「已优化」按钮。领导打开看不到按钮，只看得到结果。', 'nv-sub'));
       const a = mk('div', null, 'nv-acts'); a.style.justifyContent = 'flex-start'; a.style.marginTop = '12px';
-      a.append(btn('退出管理模式', () => { put(K, null); adminPanel(); run(); })); sec.append(a);
+      a.append(btn('退出管理模式', () => { put(K, null); adminPanel(); setup(false); run(); })); sec.append(a);
     } else {
       sec.append(mk('p', '填一次密钥就行，只保存在这个浏览器里。请不要在公用电脑上填。', 'nv-sub'));
       const f = mk('form', null, 'nv-acts'); f.style.justifyContent = 'flex-start'; f.style.marginTop = '12px';
@@ -284,7 +287,120 @@
     banner();
     if (live['版本'] && live['版本'] !== STATUS['版本'] && live['更新'] > STATUS['更新']) renew(live['版本']);
   };
-  after = () => { banner(); };
+  // ===== 右上角的两个同步按钮（只有管理模式能看到）=====
+  const WAIT = 'nv-wms', DONE = 'nv-wms-ok', LINK = 'nv-co-link', HELPER = 1;
+  const latestStatus = async () => { try { const r = await fetch('status.json?t=' + Date.now(), { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch (e) { return null; } };
+  const wmsBad = (s) => (s['问题'] || []).find((x) => x.k === 'wms') || {};
+  const mdhm = (t) => +t.slice(5, 7) + '/' + +t.slice(8, 10) + (t.length > 10 ? ' ' + t.slice(11, 16) : '');
+  const wmsTo = (s) => (s['WMS截至'] || s['WMS数据到'] ? 'WMS 数据到 ' + mdhm(s['WMS截至'] || s['WMS数据到']) : '');
+  const waiting = () => { try { return JSON.parse(get(WAIT) || 'null'); } catch (e) { return null; } };
+  let ui = null, timer = 0;
+  const say = (el, text, cls) => { el.textContent = text; el.className = 'nv-sub' + (cls ? ' ' + cls : ''); };
+  const lock = (b, on, text) => { b.disabled = on; b.textContent = on ? text + '…' : text; };
+  const CO = '同步派遣会社', WMS = '同步WMS作业数据';
+  const tools = () => {
+    const host = document.getElementById('nv-tools'); if (!host) return;
+    if (!get(K)) { host.replaceChildren(); ui = null; clearInterval(timer); return; }
+    if (!ui) {
+      const row = mk('div', null, 'nv-acts'); ui = { co: btn(CO, syncCo), wms: btn(WMS, syncWms), coSay: mk('p', '', 'nv-sub'), wmsSay: mk('p', '', 'nv-sub') };
+      ui.coSay.setAttribute('role', 'status'); ui.wmsSay.setAttribute('role', 'status');
+      row.append(ui.co, ui.wms); host.replaceChildren(row, ui.coSay, ui.wmsSay);
+      const ok = sget(DONE); sput(DONE, null);
+      say(ui.wmsSay, (ok && ok === STATUS['手动对账'] ? '已同步，' : '') + wmsTo(STATUS), ok ? 'c-ok' : '');
+      if (waiting()) watchWms();
+    }
+    if (!ui.coSay.textContent || ui.coSay.dataset.idle) { const n = window.NV_HOST.missing().length; say(ui.coSay, n ? '有 ' + n + ' 个人没有派遣会社' : ''); ui.coSay.dataset.idle = '1'; }
+  };
+  const tellCo = (text, cls) => { delete ui.coSay.dataset.idle; say(ui.coSay, text, cls); };
+  // ---- 同步 WMS：请后台马上去取，取完网页自动换成新的 ----
+  const syncWms = async () => {
+    lock(ui.wms, true, WMS); say(ui.wmsSay, '');
+    const s = (await latestStatus()) || live;       // 先记下现在的样子，等它变了就是做完了（不比较时间，电脑时钟不准也没关系）
+    try { await post('wms-sync', {}); } catch (e) { lock(ui.wms, false, WMS); return say(ui.wmsSay, e.message, 'c-bad'); }
+    put(WAIT, JSON.stringify({ at: Date.now(), was: s['手动对账'] || '', bad: wmsBad(s).last || '' })); watchWms();
+  };
+  const endWms = (text, cls) => { clearInterval(timer); timer = 0; put(WAIT, null); if (ui) { lock(ui.wms, false, WMS); say(ui.wmsSay, text, cls); } };
+  const checkWms = async () => {
+    const w = waiting(); if (!w) return endWms(wmsTo(live));
+    const s = await latestStatus();
+    if (s && (s['手动对账'] || '') !== w.was) {
+      live = s; const same = s['版本'] === STATUS['版本'];
+      endWms(same ? '已同步，没有新的变化。' + wmsTo(s) : '已同步，正在换成新的…', 'c-ok');
+      if (!same) { sput(DONE, s['手动对账']); renew(s['版本']); setTimeout(() => { if (ui) say(ui.wmsSay, '已同步，' + wmsTo(s) + '。刷新一下网页就能看到', 'c-ok'); }, 5000); }      // 正在填东西时不会自动刷新
+    } else if (s && (wmsBad(s).last || '') !== w.bad && wmsBad(s).last) { live = s; endWms('没有同步成功：' + wmsBad(s).t.replace(/^[^：]*：/, ''), 'c-bad'); banner(); }
+    else if (Date.now() - w.at > 15 * 6e4) endWms('等了 15 分钟还没有结果，请过一会儿再点一次', 'c-bad');
+  };
+  const watchWms = () => {
+    lock(ui.wms, true, WMS); say(ui.wmsSay, '正在从 WMS 取最新的数据，大约 3 分钟，好了会自动换成新的');
+    clearInterval(timer); timer = setInterval(checkWms, 1e4); checkWms();
+  };
+  // ---- 同步派遣会社：登记表要用本人的飞书登录才能看，网页读不到，交给装在浏览器里的小助手（helper/）去读 ----
+  const helper = () => +(document.documentElement.dataset.nvHelper || 0);
+  const askHelper = (msg) => new Promise((ok) => {
+    const id = Math.random().toString(36).slice(2), done = (x) => { clearTimeout(t); window.removeEventListener('message', on); ok(x); };
+    const on = (e) => { if (e.source === window && e.data && e.data.from === 'nv-helper' && e.data.id === id) done(e.data); };
+    const t = setTimeout(() => done({ error: 'slow' }), 6e4);
+    window.addEventListener('message', on); window.postMessage(Object.assign({ to: 'nv-helper', id }, msg), location.origin);
+  });
+  const WHY = {
+    login: '飞书还没有登录。请在刚打开的页面里登录飞书，再点一次', net: '网络连不上飞书，请稍后再试', slow: '小助手没有回应，请刷新网页再试一次',
+    deny: '打不开登记表，可能是表换了新的，或者没有阅读权限', link: '登记表的链接不对', changed: '登记表的格式变了，读不出来。请把这句话发给 Claude',
+  };
+  const syncCo = async () => {
+    if (helper() < HELPER || !get(LINK)) return setup(true);
+    setup(false); lock(ui.co, true, CO); tellCo('正在登记表里查…');
+    const now = latest().filter((c) => !c['去向'] || c['派遣会社'] === '未知'), miss = now.filter((c) => c['派遣会社'] === '未知').map((c) => c['姓名']);
+    const r = await askHelper({ link: get(LINK), names: now.map((c) => c['姓名']), known: latest().map((c) => c['姓名']) });
+    lock(ui.co, false, CO);
+    if (r.error) { tellCo(WHY[r.error] || '没有查成功，请再点一次', 'c-bad'); if (r.error === 'deny' || r.error === 'link') setup(true, true); return; }
+    const cos = src.companies.data.map((x) => x['名称']), got = new Map((r.list || []).map((x) => [x.name, x])), put1 = [], out = [], bad = [];
+    for (const n of miss) {
+      const x = got.get(n) || {}, co = coName(x.company);
+      if (co) put1.push(Object.assign({ name: n, company: co }, cos.includes(co) ? null : { new: true }));
+      else if (x.many) bad.push(n + '：登记表里有 ' + x.many.map(coName).join('、') + '，请在卡片上选');
+      else if (x.place) bad.push(n + '：登记表里的工作地是' + x.place + '（' + coName(x.maybe) + '），不确定是不是同一个人，请在卡片上选');
+      else bad.push(n + '：登记表里没有' + ((x.like || []).length ? '，有名字很像的 ' + x.like.map((y) => y.name + '（' + coName(y.company) + '）').join('、') : ''));
+    }
+    for (const c of now) { const x = got.get(c['姓名']); if (c['派遣会社'] !== '未知' && x && x.company && coName(x.company) !== c['派遣会社']) bad.push(c['姓名'] + '：看板是' + c['派遣会社'] + '，登记表是' + coName(x.company)); }
+    if (put1.length) {
+      try { await sendCo(put1); run(); out.push('已写入 ' + put1.length + ' 人：' + put1.map((x) => x.name + ' ' + x.company).join('、') + '。约 2 分钟后所有人都能看到'); }
+      catch (e) { return tellCo('查到了，但没有写进去：' + e.message, 'c-bad'); }
+    }
+    if (!put1.length && !bad.length) out.push('每个人都有派遣会社，和登记表一致');
+    tellCo(out.concat(bad).join('；'), bad.length ? '' : 'c-ok');
+  };
+  // 第一次用：装小助手、填登记表链接。link 为真时只改链接
+  const setup = (show, link) => {
+    const old = document.getElementById('nv-helper'); if (old) old.remove();
+    const host = document.querySelector('.nv'); if (!show || !host) return;
+    const sec = mk('section', null, 'nv-panel nv-enter'), acts = () => { const a = mk('div', null, 'nv-acts'); a.style.justifyContent = 'flex-start'; a.style.marginTop = '12px'; return a; }; sec.id = 'nv-helper';
+    if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) {
+      const a = acts(); a.append(btn('知道了', () => setup(false)));
+      sec.append(mk('h3', '请在电脑上点', 'nv-h'), mk('p', '查登记表要用装在电脑 Chrome 里的小助手，手机上查不了。', 'nv-sub'), a);
+    } else if (helper() < HELPER && !link) {
+      sec.append(mk('h3', helper() ? '小助手有新版本，请重新装一次' : '先装一个小助手，只要装一次', 'nv-h'), mk('p', '派遣会社在飞书的登记表里，要用你的飞书登录才能看，网页自己读不到。小助手只读姓名、派遣公司和工作地，不会改登记表。', 'nv-sub'));
+      const ol = mk('ol', null, 'nv-steps'), li = (...x) => { const e = mk('li'); e.append(...x); ol.append(e); };
+      const dl = mk('a', '下载小助手', 'nv-act go'); dl.href = 'helper.zip'; dl.download = '看板同步助手.zip';
+      const cp = btn('复制', async () => { try { await navigator.clipboard.writeText('chrome://extensions'); cp.textContent = '已复制'; } catch (e) { cp.textContent = '请手动输入'; } });
+      li('点 ', dl, '，下载好以后右键「全部解压」，放在一个以后不会删的地方');
+      li('在浏览器地址栏输入 ', mk('code', 'chrome://extensions'), cp, '，打开右上角的「开发者模式」');
+      li('点左上角「加载未打包的扩展程序」，选刚才解压出来的文件夹');
+      li('回到这一页刷新，再点一次「' + CO + '」');
+      const a = acts(); a.append(btn('收起', () => setup(false))); sec.append(ol, a);
+    } else {
+      sec.append(mk('h3', '登记表的链接', 'nv-h'), mk('p', '打开飞书里的到岗登记表，复制地址栏里的整条网址，贴到这里。只保存在这个浏览器里。', 'nv-sub'));
+      const f = mk('form', null, 'nv-acts'), i = mk('input', null, 'dash-select'), b = mk('button', '保存', 'nv-act go'), err = mk('span', '', 'c-bad'); b.type = 'submit'; err.setAttribute('role', 'alert');
+      f.style.justifyContent = 'flex-start'; f.style.marginTop = '12px'; i.type = 'url'; i.placeholder = 'https://….feishu.cn/base/…'; i.setAttribute('aria-label', '登记表的链接'); i.style.minWidth = '280px'; i.style.minHeight = '40px';
+      f.addEventListener('submit', (e) => {
+        e.preventDefault(); const v = i.value.trim();
+        if (!/^https:\/\/[a-z0-9-]+\.feishu\.cn\/base\/[A-Za-z0-9]+\?(.*&)?table=/.test(v)) { err.textContent = '这不像登记表的网址，要在飞书里打开那张表以后再复制'; return; }
+        put(LINK, v); setup(false); syncCo();
+      });
+      f.append(i, b, btn('取消', () => setup(false)), err); sec.append(f); requestAnimationFrame(() => i.focus());
+    }
+    host.insertBefore(sec, host.children[1] || null);
+  };
+  after = () => { banner(); tools(); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
   window.addEventListener('online', () => { lastTry = 0; look(); });
   window.addEventListener('hashchange', adminPanel);

@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "看板同步助手",
+  "version": "1.0",
+  "description": "在「瑞江仓 新人表现评定」看板上点「同步派遣会社」时，用你已经登录的飞书查登记表。只读姓名、派遣公司和工作地，不会改登记表。",
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
+  "permissions": ["scripting"],
+  "host_permissions": ["https://*.feishu.cn/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://qiqilr.github.io/xinren-biaoxian-pingding/*"], "js": ["content.js"], "run_at": "document_start" }
+  ]
+}

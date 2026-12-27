@@ -2,12 +2,12 @@
 """看板数据更新程序（由 run.py 调用）。
   update.py event   读取 GitHub 收到的事件（飞书推送的评定、网页上点的建议优化/已留用/已优化），写进 data/
   update.py sync    飞书每天送来的全量核对：漏收的补上，对不上的提醒
-  update.py wms     从 WMS 看板读取名单里每个人的作业量，写进 data/wms.csv
+  update.py wms     从 WMS 看板读取名单里每个人的作业量，写进 data/wms.csv（网页上点「同步WMS作业数据」时，当天的数也取）
   update.py build   合并 data/ 里的数据，重新生成 index.html
 原则：先全部检查完再写文件。有一处不对就整个停下（退出码 1），原来的数据一个字都不动。
 只用标准库。事件内容一律当作数据处理，不会拼进命令里执行。
 """
-import csv, datetime, hashlib, http.client, io, json, os, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import csv, datetime, hashlib, http.client, io, json, os, re, ssl, subprocess, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, 'data')
@@ -23,7 +23,7 @@ VERDICT = ('', '不达标', '继续观察', '表现良好')
 STATUS = os.path.join(ROOT, 'status.json')
 ORDER = os.path.join(DATA, 'order.json')
 KEY_EXPIRES = '2027-12-24'          # 飞书和看板用的 GitHub 密钥到期日，提前 30 天提醒
-COMPANY = ('バリューアップ', '株式会社ムーセン', '金谷国际商事株式会社', 'Neware', '长城株式会社', '宏達株式会社', '众腾', 'ARVAS', '神田通商', 'さくらんぼ', '株式会社楽一番')
+COMPANY = ('バリューアップ', '株式会社ムーセン', '金谷国际商事株式会社', 'Neware', '长城株式会社', '宏達株式会社', '众腾', 'ARVAS', '神田通商', 'キャリアサービスさくらんぼ', 'SL株式会社', '株式会社楽一番')
 
 
 def read_csv(name):
@@ -82,7 +82,7 @@ def problem(key, text=None):
     ps = [x for x in s.get('问题', []) if x['k'] != key]
     if text:
         since = next((x['since'] for x in s.get('问题', []) if x['k'] == key), now().isoformat(timespec='seconds'))
-        ps.append({'k': key, 't': re.sub(r'\s+', ' ', text)[:400], 'since': since})
+        ps.append({'k': key, 't': re.sub(r'\s+', ' ', text)[:400], 'since': since, 'last': now().isoformat(timespec='seconds')})
     s['问题'] = sorted(ps, key=lambda x: x['since'])
     write(STATUS, dump(s))
 
@@ -200,7 +200,7 @@ def on_event():
         return set_advice(flat(p.get('name')), flat(p.get('advice')), flat(p.get('reason')), to_date(p.get('date')))
     if kind == 'set-company':
         items = p.get('list') if isinstance(p.get('list'), list) else [p]
-        return set_companies([(flat(x.get('name')), flat(x.get('company'))) for x in items[:200] if isinstance(x, dict)])
+        return set_companies([(flat(x.get('name')), flat(x.get('company')), x.get('new') is True) for x in items[:200] if isinstance(x, dict)])
     if kind not in ('eval-upsert', 'eval-delete'):
         sys.exit('不认识的事件')
     q = p.get('q')
@@ -396,11 +396,13 @@ def set_advice(name, advice, reason, date):
 
 def set_companies(items):
     order, done = read_json(ORDER, {}), []
-    if not items or any(c not in COMPANY for _, c in items):
+    known = set(COMPANY) | {r['派遣会社'] for r in read_csv('people.csv')}
+    # new：小助手从登记表里原样读出来的、看板还没有的会社。只收像会社名的内容
+    if not items or any(c not in known and not (new and re.fullmatch(r'[\w（）()・&＆ .\-]{2,30}', c)) or not c for _, c, new in items):
         sys.exit('派遣会社不在列表里')
-    for name, _ in items:
+    for name, _, _ in items:
         person(name)                                     # 先确认每个人都在名单里，再开始写
-    for name, company in items:
+    for name, company, _ in items:
         rows, row = person(name)
         if not newer('company:' + row['姓名'], order):
             continue
@@ -430,6 +432,12 @@ def merged_daily():
     m = {}
     for r in read_csv('daily.csv') + read_csv('wms.csv'):
         m[(r['姓名'], r['日期'])] = r
+    # 白天手动同步过、当天还没结束：组长在那之后又交了当天的评定，就先用组长填的，等下一次同步再以 WMS 为准
+    cut = status().get('WMS截至', '')
+    for e in merged_evals() if cut else []:
+        n = re.search(r'\d+(\.\d+)?', unicodedata.normalize('NFKC', str(e['效率指标'] or '')))
+        if e['评定日期'] == cut[:10] and str(e.get('提交时间') or '')[:12] > re.sub(r'\D', '', cut) and e['来源'] != '补录' and re.search('增值|拣货|上架', e['组别']) and n and float(n[0]) >= 5:
+            m.pop((e['姓名'], e['评定日期']), None)
     return sorted(m.values(), key=lambda r: (r['姓名'], r['日期']))
 
 
@@ -478,11 +486,12 @@ def wms():
         sys.exit('没有设置 WMS 地址')
     if 'api.php' not in url:                    # 直接粘贴看板网址也可以，自动换成取数地址
         url = urllib.parse.urljoin(url if '://' in url else 'http://' + url, '/api.php?action=data')
+    quick = os.environ.get('WMS_NOW') == 'true'      # 网页上点的「同步WMS作业数据」：马上去取，当天的数也要
     opener = wms_opener(os.environ.get('WMS_CERT', ''))
     j = wms_get(opener, url)
     # 看板只有在有人打开「绩效」页时才会去 WMS 取新数据。这里和打开页面一样，过期了就请它更新一次，再等它更新完
     sec = lambda: (j.get('sections') or {}).get('perf') or {} if isinstance(j, dict) else {}
-    if sec().get('stale'):
+    if quick or sec().get('stale'):
         try:
             opener.open(urllib.request.Request(url.replace('action=data', 'action=run&section=perf'), data=b'', headers={'User-Agent': 'xinren-dashboard'}), timeout=60).close()
         except Exception as e:
@@ -493,7 +502,9 @@ def wms():
             j = wms_get(opener, url)
             if not sec().get('refreshing') and (not sec().get('stale') or sec().get('error')):
                 break
-    apply_wms(j, now())
+    apply_wms(j, now(), quick)
+    if quick:
+        stamp(手动对账=now().isoformat(timespec='seconds'))
     left = cert_days(CERT.get('der', b''))
     problem('cert-soon', 'WMS 看板的证书还有 %d 天到期。到期换新证书后，看板会先停止对账，需要重新登记一次证书' % left if left is not None and left <= 30 else None)
 
@@ -550,14 +561,18 @@ def tidy_wms(j):
     return tasks, shelves, made, types or {}, sick
 
 
-def apply_wms(j, t):
+def apply_wms(j, t, quick=False):
     tasks, shelves, made, types, sick = tidy_wms(j)
     # 看板自己多久没更新了
     m = re.match(r'(\d{4}-\d\d-\d\d)[ T](\d\d):(\d\d)', made)
     age = (t.replace(tzinfo=None) - datetime.datetime.strptime(' '.join([m[1], m[2] + ':' + m[3]]), '%Y-%m-%d %H:%M')).total_seconds() / 3600 if m else None
     # 某一天的数据，要等看板在当天晚上 9 点以后更新过才收，免得半天的件数算进完成率。以看板自己的更新时间为准，不是读取的时间
     seen_at = t.replace(tzinfo=None) - datetime.timedelta(hours=age) if age is not None and age >= 0 else t.replace(tzinfo=None)
-    limit = (seen_at - datetime.timedelta(hours=21)).strftime('%Y-%m-%d')
+    full = (seen_at - datetime.timedelta(hours=21)).strftime('%Y-%m-%d')      # 已经结束的最后一天
+    # 网页上点的同步，当天的数也收，同时记下截至几点；没下班的人网页上会写明，晚上再用最终的数替换
+    limit = seen_at.strftime('%Y-%m-%d') if quick else full
+    cut = status().get('WMS截至', '')
+    cut = seen_at.strftime('%Y-%m-%d %H:%M') if limit > full else cut if cut[:10] > limit else ''
     names = {r['姓名'] for r in read_csv('people.csv')} | {r['姓名'] for r in merged_evals()}
     old = {(r['姓名'], r['日期']): r for r in read_csv('wms.csv')}
     if not tasks and t.day > 5:                 # 月初放假时可能确实还没有作业
@@ -620,7 +635,7 @@ def apply_wms(j, t):
     rows = [keep[k] for k in sorted(keep)]
     write(os.path.join(DATA, 'wms.csv'), dump_csv(rows, DAILY_F))
     last = max([d for d in tasks if d <= limit and tasks[d]], default=status().get('WMS数据到', ''))
-    stamp(最近对账=t.isoformat(timespec='seconds'), WMS数据到=last, WMS缺=wait)
+    stamp(最近对账=t.isoformat(timespec='seconds'), WMS数据到=last, WMS截至=cut, WMS缺=wait)
     problem('wms')
     problem('wms-old', sick or 'WMS 看板自己已经 %d 小时没有更新了（最后更新 %s），作业量可能不是最新' % (age, made) if sick or (age is not None and age > 26) else '读不到 WMS 看板的更新时间，看板可能改版了' if age is None else None)
     problem('wms-kind', 'WMS 出现了新的作业类型 %s，还没有算进作业量' % '、'.join(sorted(odd)) if odd else None)
@@ -649,16 +664,16 @@ def build(out=None):
         'daily': dump_csv(merged_daily(), DAILY_F),
         'people': dump_csv(people, PEOPLE_F),
         'evals': dump_csv(merged_evals(), EVAL_F),
-        'companies': '名称\n' + '\n'.join(COMPANY) + '\n',
+        'companies': dump_csv([{'名称': c} for c in dict.fromkeys(COMPANY + tuple(sorted(r['派遣会社'] for r in people if r['派遣会社'])))], ['名称']),
         'att': open(os.path.join(DATA, 'att.csv'), encoding='utf-8-sig').read(),
         'checked': dump_csv(read_csv('checked.csv'), ['姓名', '日期', '说明']),   # 已经人工核实、不用再提醒的
     }
     s = rd('index.html').replace('<meta name="dash-one-writer">\n', '').replace('<meta name="dash-form" content="dashboard">\n', '')
     # 评语里就算写了 </script> 也不会弄坏网页
     js = json.dumps(raw, ensure_ascii=False).replace('<', '\\u003c').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
-    ver = hashlib.sha256((js + rd('index.html') + rd('shim.js') + rd('tokens.css') + rd('d3.js')).encode()).hexdigest()[:16]
+    ver = hashlib.sha256((js + status().get('WMS截至', '') + rd('index.html') + rd('shim.js') + rd('tokens.css') + rd('d3.js')).encode()).hexdigest()[:16]
     stamp(更新=now().isoformat(timespec='seconds'), 日期=now().strftime('%Y-%m-%d'), 版本=ver)
-    pub = {k: v for k, v in status().items() if k in ('更新', '版本', '最近核对', '最近对账', 'WMS数据到', '问题')}
+    pub = {k: v for k, v in status().items() if k in ('更新', '版本', '最近核对', '最近对账', '手动对账', 'WMS数据到', 'WMS截至', '问题')}
     shim = rd('shim.js').replace('__STATUS__', json.dumps(pub, ensure_ascii=False).replace('<', '\\u003c')).replace('__RAW__', js)
     i = s.index('<style>') + len('<style>')
     s = s[:i] + '\n' + rd('tokens.css') + s[i:]
@@ -682,12 +697,12 @@ def finish():
     qa = read_json(os.environ['QA_OUT'], None) if os.environ.get('QA_OUT') else None
     s = status()
     if qa is not None:
-        s.update({k: qa[k] for k in ('需要核对', '缺会社')})       # 缺会社：同步派遣会社时读这一项
+        s.update({k: qa[k] for k in ('需要核对', '缺会社')})
     ps = [x['t'] for x in s.get('问题', [])]
     qa = s.get('需要核对', [])
     s['状态'] = '有问题' if ps else '需要核对' if qa else '正常'
     # 飞书提醒里顺便写上怎么做；网页上领导也看得到，只写事实
-    todo = lambda x: x + '（在 Claude 里说「同步派遣会社」，就会去登记表查）' if x.startswith('没有派遣会社：') else x
+    todo = lambda x: x + '（打开看板，点右上角的「同步派遣会社」）' if x.startswith('没有派遣会社：') else x
     s['内容'] = '；'.join(['【程序】' + x for x in ps] + ['【数据】' + todo(x) for x in qa]) or '没有发现问题'
     # date：飞书核对和 WMS 对账都完成的那一天；飞书早晚各看一次，不是今天就说明有环节停了
     s.update(date=min(s.get('最近核对', ''), s.get('最近对账', ''))[:10], state='bad' if ps else 'check' if qa else 'ok', text=s['内容'].replace('"', '”'))      # 飞书工作流读这三项

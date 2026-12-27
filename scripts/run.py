@@ -79,7 +79,7 @@ def once(mode, extra):
         if err:
             rollback()
             bad.append((key, err))
-    tell = {'event': '。其他评定不受影响；改好以后会自动重新收，漏掉的每天早晚核对时也会补上', 'click': '。请回到看板再点一次', 'sync': '。看板先保留原来的数据，下次核对会再试', 'wms': '。看板先保留原来的数据，下次会再试', 'build': ''}
+    tell = {'event': '。其他评定不受影响；改好以后会自动重新收，漏掉的每天早晚核对时也会补上', 'click': '。请回到看板再点一次', 'sync': '。看板先保留原来的数据，下次核对会再试', 'wms': '。看板先保留原来的数据，' + ('可以过一会儿再点一次' if kind == 'wms-sync' else '下次会再试'), 'build': ''}
     for key, err in bad:
         up(*(['event-failed'] if key == 'event' else ['problem', key]), TITLE[key] + '：' + err + tell[key])
     for key, text in extra.items():

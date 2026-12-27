@@ -32,7 +32,19 @@
 .nv-sub{color:var(--muted);font-size:var(--t-cap);line-height:1.6;margin:0}
 
 /* ---------- 页头 ---------- */
+.nv-hdr{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:var(--s3) var(--s5)}
 .nv-title{font-family:var(--font-anthropic-serif);font-weight:400;font-size:var(--t-title);line-height:1.3;margin:0}
+/* 两个同步按钮，只在管理模式里出现；下面一行写进度和结果 */
+.nv-tools{display:grid;justify-items:end;gap:var(--s2);min-width:0;margin-left:auto;text-align:right}
+.nv-tools:empty{display:none}
+.nv-tools .nv-act{background:var(--panel)}
+.nv-tools .nv-sub{max-width:60ch;overflow-wrap:anywhere;text-wrap:pretty}
+.nv-tools .nv-sub:empty{display:none}
+.nv-tools .nv-sub.c-ok{color:var(--ok)}.nv-tools .nv-sub.c-bad{color:var(--bad)}
+.nv-steps{margin:var(--s3) 0 0;padding-left:1.4em;display:grid;gap:var(--s2);font-size:var(--t-body);line-height:1.7}
+.nv-steps li{overflow-wrap:anywhere}
+.nv-steps code{font-family:inherit;padding:2px 6px;border-radius:var(--r-sm);background:var(--bg);border:1px solid var(--line)}
+.nv-steps .nv-act{margin:0 var(--s1);text-decoration:none;vertical-align:middle}
 
 /* ---------- 布局：左侧名单 + 右侧详情 ---------- */
 .nv-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:var(--s5);align-items:start}
@@ -223,6 +235,8 @@
   .nv-done{margin-top:0;padding-top:0;border-top:none}
   .nv-done-btn{width:auto;border:1px dashed var(--line)}
   .nv-side{align-items:flex-start}
+  .nv-tools{margin-left:0;justify-items:start;text-align:left}
+  .nv-tools .nv-acts{justify-content:flex-start}
   .nv-quote .who .upd{margin-left:0}
   .nv-panel{padding:var(--s3) var(--s4)}
   .nv-rules-tbl th{width:auto;white-space:normal;padding-right:var(--s3)}
@@ -230,8 +244,9 @@
 </style>
 
 <div class="nv">
-  <header id="hdr">
+  <header id="hdr" class="nv-hdr">
     <h1 class="nv-title">瑞江仓 新人表现评定</h1>
+    <div class="nv-tools" id="nv-tools"></div>
   </header>
 
   <div class="nv-layout">
@@ -261,11 +276,11 @@
         <tr><th>建议优化</th><td>看过表现以后给领导的建议，排在名单最上面，卡片上写有日期和理由；还不是最后的决定，人仍在名单里，评定和数据照常更新。决定以后再移到「已优化」或「已留用」</td></tr>
         <tr><th>已留用</th><td>通过考察、确定留下的人。移过去以后不再更新评定和数据，也不再催组长评定</td></tr>
         <tr><th>已优化</th><td>公司已优化、不再来现场的人。移过去以后不再更新评定和数据；如果之后又有新记录，「数据检查」会提示</td></tr>
-        <tr><th>派遣会社</th><td>取考勤表里这个人最近一条记录的派遣公司，去掉前面的英文代码；考勤里没有的人，到派遣的到岗登记表里查；都没有显示「未知」</td></tr>
+        <tr><th>派遣会社</th><td>取考勤表里这个人最近一条记录的派遣公司，去掉前面的英文代码；考勤里没有的人，到派遣的到岗登记表里查（点「同步派遣会社」）；都没有显示「未知」</td></tr>
         <tr><th>班型</th><td>12 点以后上班算下午班，14 点以前下班算上午班，其余算全天班</td></tr>
         <tr><th>加班</th><td>考勤表里的加班小时，或当天实工时超出排班工时的部分</td></tr>
         <tr><th>调岗 / 支援</th><td>组别以当天 WMS 里主要做的作业为准；连续 2 天以上在另一个组算调岗，只去 1 天又回来算支援</td></tr>
-        <tr><th>补充作业量</th><td>组长交评定后先用「效率指标」；WMS 看板每天自动核对，某天 WMS 有这个人的记录就用 WMS，没有（还没更新、查不到或用了别人账号）就用效率指标；评定里写的「当天效率指标」也一样，WMS 有记录就显示 WMS 的数；同一天做了两种活的，日历和每日明细里都会写出来；效率指标填 5 以下的（比如只做分货打货时填的 1）当作没有计件，不算进完成率</td></tr>
+        <tr><th>补充作业量</th><td>组长交评定后先用「效率指标」；WMS 看板每天自动核对，当天的数晚上才算完整；白天点过「同步WMS作业数据」时，还没下班的人按已经做的时间算，日历下面写明截至几点，晚上再换成最终的数；某天 WMS 有这个人的记录就用 WMS，没有（还没更新、查不到或用了别人账号）就用效率指标；评定里写的「当天效率指标」也一样，WMS 有记录就显示 WMS 的数；同一天做了两种活的，日历和每日明细里都会写出来；效率指标填 5 以下的（比如只做分货打货时填的 1）当作没有计件，不算进完成率</td></tr>
         <tr><th>异常日</th><td>系统作业时长和打卡工时差得多，或平均每单件数特别少的日子，在每日明细里标出</td></tr>
         <tr><th>考勤覆盖</th><td>考勤表开始之前和之后的日子，以及考勤表里完全没有的人，都不算「无打卡记录」，日历上不标白点</td></tr>
         <tr><th>录入规则</th><td>同一天的多条评定，按表格里的先后，后面的算最新；同一天交了两次问卷，作业量只用最后一次；日期填成未来的不参与统计；效率指标里的「30单」这类写法会自动取数字；以上情况都会在下面的「数据检查」里提示</td></tr>
@@ -295,6 +310,9 @@ window.NV = {
   // 组别归类：增值D/增值E → 增值；拣货上架组 → 拣货；发货、签收、拍照等保持原名
   // 某个人某一天按什么时间上班：取那天或之前最近一次评定填的时间段；更早的日子用第一次填的
   slot: (p, d) => { const t = (p && p['时段表']) || [], x = t.filter((v) => v.d <= String(d)).pop() || t[0]; return x || { a: (p && p['上班']) || '10:00', b: (p && p['下班']) || '19:00', win: +(p && p['排班时长']) || 9, work: +(p && p['工作时长']) || 8 }; },
+  // 白天手动同步过 WMS 的那一天：part 是不是这一天；live 这个人（下班时间 end）还没下班时，返回数据截至几点
+  part: (d) => String((window.NV_STATUS || {})['WMS截至'] || '').slice(0, 10) === String(d),
+  live: (d, end) => { const t = String((window.NV_STATUS || {})['WMS截至'] || '').slice(11); return NV.part(d) && t < end ? t : ''; },
   grp: (g) => { const t = String(g == null ? '' : g).trim(); return !t ? '' : t.includes('增值') ? '增值' : /拣货|上架/.test(t) ? '拣货' : t.replace(/组$/, ''); },
   // 去向：点了之后移到单独的分组，之后的评定和数据不再更新
   done: ['已留用', '已优化'],
@@ -374,9 +392,10 @@ dash.calc('days', {
       const on = r['在岗时长'] === '' || r['在岗时长'] == null ? null : +r['在岗时长'];
       const a = A.get(r['姓名'] + '|' + r['日期']);
       const paid = a && a['实工时'] !== '' && a['实工时'] != null ? +a['实工时'] : null;
-      const flags = [];
+      const flags = [], live = r['来源'] === '组长填写' ? '' : NV.live(r['日期'], sl.b);
       let h = paid != null ? paid : work;
-      if (r['来源'] === '组长填写') { flags.push(String(r['日期']) > wmsEnd ? 'WMS 还没更新到这一天，按组长填写的效率指标算' : inWms.has(r['姓名']) ? 'WMS 里这一天没有记录，按组长填写的效率指标算' : 'WMS 里没有这个人的作业记录，按组长填写的效率指标算'); }
+      if (live) h = on == null || on < 2 ? null : on - rest(on);       // 还没下班：按已经做的时间算，晚上再按最终的数算
+      else if (r['来源'] === '组长填写') { flags.push(String(r['日期']) > wmsEnd || NV.part(r['日期']) ? 'WMS 还没更新到这一天，按组长填写的效率指标算' : inWms.has(r['姓名']) ? 'WMS 里这一天没有记录，按组长填写的效率指标算' : 'WMS 里没有这个人的作业记录，按组长填写的效率指标算'); }
       else if (on == null && pt + vt) flags.push('WMS 没有记下作业时长，按排班工时算');
       else if (on == null) { flags.push('只有上架记录，没有系统作业时长'); h = null; }
       else if (on < 2) { flags.push('系统作业不足 2 小时，不计完成率'); h = null; }
@@ -389,11 +408,12 @@ dash.calc('days', {
         else if (on > win + 0.75) { h = on - rest(on); flags.push('在岗比排班长 ' + (on - win).toFixed(1) + ' 小时'); }
       }
       // 标准按排班算：迟到、早退不降标准；不到排班 65% 的算半天，按实际工时折算；加班按实际工时往上折算
-      if (h != null && h <= work && h >= work * 0.65) h = work;
+      if (live) { /* 不折算 */ }
+      else if (h != null && h <= work && h >= work * 0.65) h = work;
       else if (h != null && h < work * 0.65) flags.push('只上了约 ' + h.toFixed(1) + ' 小时，按半天折算标准');
       if (pt + vt >= 5 && (pp + vp) / (pt + vt) < 2.5) flags.push('平均每单只有 ' + ((pp + vp) / (pt + vt)).toFixed(1) + ' 件');
       const rate = h ? Math.round((pp / (450 / 8 * h) + vt / (50 / 8 * h)) * 1000) / 10 : null;
-      return Object.assign(r, { 计算工时: h == null ? null : Math.round(h * 100) / 100, 达成率: rate, 异常: flags.join('；') });
+      return Object.assign(r, { 计算工时: h == null ? null : Math.round(h * 100) / 100, 达成率: rate, 异常: flags.join('；'), 截至: live });
     });
   },
 });
@@ -454,7 +474,7 @@ dash.calc('qa', {
     const ok1 = new Set((checked || []).map((r) => nm(r['姓名']) + '|' + r['日期']));   // 已人工核实的，不再提醒
     const diff = [], miss = [];
     for (const [k, e] of lastE) {
-      if (ok1.has(k)) continue;
+      if (ok1.has(k) || NV.part(e['评定日期'])) continue;
       const g = NV.grp(e['组别']), n = NV.num(e['效率指标']);
       if (!['增值', '拣货'].includes(g) || n == null || n < 5) continue;
       const w0 = D2.get(k), w = w0 ? +(g === '增值' ? w0['增值任务'] : w0['拣货包裹']) || 0 : null;
@@ -560,7 +580,7 @@ dash.calc('cards', {
         const plan = src ? parseDays(src['班次']) : myEv.some((e) => e['班次']) ? null : parseDays(p['排班星期']);
         const w = byDate.get(iso), ar = aByDate.get(iso);
         const ot = ar ? Math.max(+ar['加班'] || 0, (ar['实工时'] === '' || ar['实工时'] == null ? 0 : +ar['实工时']) - NV.slot(p, iso).work) : 0;
-        month.push({ 日期: iso, 星期: wd, 来了: came.has(iso), 打卡: attSet.has(iso), 有考勤: anyA.length > 0 && iso >= attStart && iso <= attEnd, 排班: !!(plan && plan.has(cn[wd])) && !(cut && iso > mEnd), 做: w ? NV.did(w) : [], 未到: iso > mEnd, 加班: Math.round(Math.max(0, ot) * 100) / 100, 下班打卡: ar ? nm(ar['下班打卡']) : '' });
+        month.push({ 日期: iso, 星期: wd, 来了: came.has(iso), 打卡: attSet.has(iso), 有考勤: anyA.length > 0 && iso >= attStart && iso <= attEnd, 排班: !!(plan && plan.has(cn[wd])) && !(cut && iso > mEnd), 做: w ? NV.did(w) : [], 截至: w ? w['截至'] : '', 未到: iso > mEnd, 加班: Math.round(Math.max(0, ot) * 100) / 100, 下班打卡: ar ? nm(ar['下班打卡']) : '' });
       }
       // 只给这个月有任何记录的人出一行；最新月份所有在职的人都出一行
       if (MON !== END.slice(0, 7) && !came.size && !myEv.some((e) => inMon(e['评定日期']))) continue;
@@ -748,7 +768,7 @@ dash.calc('cards', {
       .style('fill', (r) => col(r['达成率']))
       .on('pointerenter pointermove', (ev, r) => {
         const bb = box.getBoundingClientRect();
-        tip.textContent = NV.md(r['日期']) + ' ' + NV.didText(NV.did(r)) + ' · 达到标准的 ' + r['达成率'].toFixed(0) + '%' + (r['异常'] ? ' · ' + r['异常'] : '');
+        tip.textContent = NV.md(r['日期']) + ' ' + NV.didText(NV.did(r)) + (r['截至'] ? '（截至 ' + r['截至'] + '）' : '') + ' · 达到标准的 ' + r['达成率'].toFixed(0) + '%' + (r['异常'] ? ' · ' + r['异常'] : '');
         tip.hidden = false;
         let lx = ev.clientX - bb.left + 10; if (lx + 200 > bb.width) lx = Math.max(0, lx - 210);
         tip.style.left = lx + 'px'; tip.style.top = (ev.clientY - bb.top - 30) + 'px';
@@ -759,7 +779,7 @@ dash.calc('cards', {
   };
 
   const dayChip = (r) => {
-    const c = tx('span', NV.md(r['日期']) + ' ' + NV.didText(NV.did(r)) + (r['达成率'] != null ? ' · ' + r['达成率'].toFixed(0) + '%' : ''), 'nv-day' + (r['异常'] ? ' flag' : ''));
+    const c = tx('span', NV.md(r['日期']) + ' ' + NV.didText(NV.did(r)) + (r['截至'] ? '（截至 ' + r['截至'] + '）' : '') + (r['达成率'] != null ? ' · ' + r['达成率'].toFixed(0) + '%' : ''), 'nv-day' + (r['异常'] ? ' flag' : ''));
     if (r['达成率'] != null) c.style.color = col(r['达成率']);
     if (r['异常']) c.title = r['异常'];
     return c;
@@ -793,7 +813,7 @@ dash.calc('cards', {
       c.append(q);
       if (d['来了'] && !d['打卡'] && d['有考勤'] !== false) c.append(tx('span', null, 'nc'));
       if (d['加班'] > 0) c.classList.add('otd');
-      c.title = NV.md(d['日期']) + (d['来了'] ? ' 来上班' + (d['做'].length ? '，' + NV.didText(d['做']) : '') + (d['打卡'] ? '' : d['有考勤'] === false ? '（考勤表不含这一天）' : '（没有打卡记录，按作业记录或组长反馈算）') : d['未到'] ? '' : ' 没来') + (d['排班'] ? ' · 排班日' : '') + (d['加班'] > 0 ? ' · 加班 ' + d['加班'] + ' 小时（下班打卡 ' + d['下班打卡'] + '）' : '');
+      c.title = NV.md(d['日期']) + (d['来了'] ? ' 来上班' + (d['做'].length ? '，' + NV.didText(d['做']) + (d['截至'] ? '（截至 ' + d['截至'] + '）' : '') : '') + (d['打卡'] ? '' : d['有考勤'] === false ? '（考勤表不含这一天）' : '（没有打卡记录，按作业记录或组长反馈算）') : d['未到'] ? '' : ' 没来') + (d['排班'] ? ' · 排班日' : '') + (d['加班'] > 0 ? ' · 加班 ' + d['加班'] + ' 小时（下班打卡 ' + d['下班打卡'] + '）' : '');
       grid.append(c);
     }
     box.append(grid);
@@ -805,6 +825,8 @@ dash.calc('cards', {
     lg.append(n);
     sw({ background: dash.colors[0], boxShadow: 'inset 0 -4px 0 var(--color-warn)' }, '加班');
     box.append(lg);
+    const lv = days.find((d) => d['截至']);
+    if (lv) box.append(tx('p', NV.md(lv['日期']) + ' 还没下班，作业量截至 ' + lv['截至'] + '，晚上会换成最终的数。', 'nv-sub nv-note'));
     return box;
   };
 

@@ -1,7 +1,7 @@
 name: 看板自动更新
 on:
   repository_dispatch:
-    types: [eval-upsert, eval-delete, set-status, set-advice, set-company, feishu-sync]
+    types: [eval-upsert, eval-delete, set-status, set-advice, set-company, wms-sync, feishu-sync]
   schedule:
     - cron: "23 13 * * *"   # 每天 22:23（日本时间）；避开整点、半点，那时 GitHub 容易漏掉
     - cron: "37 0 * * *"    # 每天 09:37（日本时间）
@@ -22,7 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - env:
-          MODE: ${{ github.event_name != 'repository_dispatch' && 'wms' || github.event.action == 'feishu-sync' && 'sync' || 'event' }}
+          MODE: ${{ (github.event_name != 'repository_dispatch' || github.event.action == 'wms-sync') && 'wms' || github.event.action == 'feishu-sync' && 'sync' || 'event' }}
+          WMS_NOW: ${{ github.event.action == 'wms-sync' }}
           EVENT_ACTION: ${{ github.event.action }}
           ACCEPT: ${{ inputs.accept }}
           WMS_URL: ${{ secrets.WMS_URL }}

@@ -14,7 +14,7 @@ const load = (html) => {
   scripts.slice(0, 3).forEach((s) => vm.runInContext(s, ctx));
   scripts.slice(3).forEach((s) => new vm.Script(s));
   const get = (id) => { const r = ctx.dash.data(id); if (r.status !== 'ok') throw new Error(id + ' 计算出错：' + r.message); return r.data; };
-  return { get, d3: vm.runInContext('d3', ctx) };
+  return { get, d3: vm.runInContext('d3', ctx), part: String((ctx.NV_STATUS || {})['WMS截至'] || '').slice(0, 10) };      // part：白天手动同步过、还没结束的那一天
 };
 const fail = (t) => { throw new Error(t); };
 const file = process.argv[2] || path.join(ROOT, 'index.html');
@@ -49,9 +49,11 @@ const dup = new Set(); for (const c of all) { const k = c['姓名'] + '|' + c['�
 
 // ---- 和上一版比：一次更新最多动一两条，突然少了很多说明数据丢了 ----
 let prev = null;
-try { prev = load(execFileSync('git', ['show', 'HEAD:index.html'], { cwd: ROOT, maxBuffer: 1 << 28 }).toString()).get; prev('cards'); } catch (e) { prev = null; }
+let old = '';
+try { const o = load(execFileSync('git', ['show', 'HEAD:index.html'], { cwd: ROOT, maxBuffer: 1 << 28 }).toString()); prev = o.get; old = o.part; prev('cards'); } catch (e) { prev = null; }
 if (prev && !process.env.NO_COMPARE) {
-  const cnt = (g, id) => g(id).length, lost = (id) => cnt(prev, id) - cnt(get, id);
+  // 还没结束的那一天，组长后来交了评定就先不用 WMS 的数，条数会变少，不算丢数据
+  const cnt = (g, id) => g(id).filter((r) => id !== 'daily' || (r['日期'] !== now.part && r['日期'] !== old)).length, lost = (id) => cnt(prev, id) - cnt(get, id);
   if (lost('people') > 0) fail('人员表少了 ' + lost('people') + ' 人');
   if (lost('evals') > 3) fail('评定突然少了 ' + lost('evals') + ' 条');
   if (lost('daily') > 3) fail('作业记录突然少了 ' + lost('daily') + ' 条');
