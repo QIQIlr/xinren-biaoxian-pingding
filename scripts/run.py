@@ -175,13 +175,13 @@ def alarm(extra=None):
         if k not in have:
             t = TITLE.get(k, k)
             api('POST', '/repos/%s/issues' % REPO, {'title': '【看板提醒】' + t, 'assignees': [owner], 'body': t + '。\n\n看板已经停在上一次正确的数据上，没有写入有问题的内容。\n具体原因见看板顶部的红色提示：' + page + '\n\n问题解决后，这条会自动关闭。'})
-            lark('【新人表现评定】' + t + '\n看板已停在上一次正确的数据上。详情看网页顶部的红色提示：' + page)
+            lark('【现场新人表现评定】' + t + '\n看板已停在上一次正确的数据上。详情看网页顶部的红色提示：' + page)
             print('已发出提醒：' + t)
     for k, n in have.items():
         if k not in want:
             api('POST', '/repos/%s/issues/%d/comments' % (REPO, n), {'body': '已经恢复正常。'})
             api('PATCH', '/repos/%s/issues/%d' % (REPO, n), {'state': 'closed'})
-            lark('【新人表现评定】已恢复：' + TITLE[k])
+            lark('【现场新人表现评定】已恢复：' + TITLE[k])
             print('已关闭提醒：' + TITLE[k])
 
 

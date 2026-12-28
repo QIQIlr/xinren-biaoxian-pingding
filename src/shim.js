@@ -366,6 +366,7 @@
       const x = got.get(n) || {}, co = coName(x.company);
       if (co) put1.push(Object.assign({ name: n, company: co }, cos.includes(co) ? null : { new: true }));
       else if (x.many) bad.push(n + '：登记表里有 ' + x.many.map(coName).join('、') + '，请在卡片上选');
+      else if (x.place && x.maybe && (now.find((c) => c['姓名'] === n) || {})['仓库'] === '松户仓库' && x.place.split('、').every((p) => p.includes('松户'))) { const c2 = coName(x.maybe); put1.push(Object.assign({ name: n, company: c2 }, cos.includes(c2) ? null : { new: true })); }      // 松户仓库的人，登记在松户就是对的
       else if (x.place) bad.push(n + '：登记表里的工作地是' + x.place + '（' + coName(x.maybe) + '），不确定是不是同一个人，请在卡片上选');
       else bad.push(n + '：登记表里没有' + ((x.like || []).length ? '，有名字很像的 ' + x.like.map((y) => y.name + '（' + coName(y.company) + '）').join('、') : ''));
     }

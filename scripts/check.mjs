@@ -28,6 +28,10 @@ const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), P = 
 const label = new Map();
 for (const e of evals) { const n = e['姓名'], d = e['评定日期'], v = e['综合评定']; if (!v || d > today || d > ((P.get(n) || {})['状态日期'] || '9999')) continue; const o = label.get(n); if (!o || d >= o.d) label.set(n, { d, v }); }
 for (const c of cards) { const want = (label.get(c['姓名']) || { v: '未评定' }).v; if (!c['去向'] && c['综合评定'] !== want) fail('标签和最新评定不一致：' + c['姓名'] + '（看板 ' + c['综合评定'] + '，应为 ' + want + '）'); }
+// ---- 独立重算一之二：每个人的仓库 = 日期最新的一次评定里选的仓库，没有写的是瑞江仓库 ----
+const WH = ['瑞江仓库', '松户仓库'], place = new Map();
+for (const e of evals) { const n = e['姓名'], d = e['评定日期'], w = e['仓库'] || WH[0]; if (!WH.includes(w)) fail('「仓库」的内容不正确：' + n + ' ' + w); if (d > today || d > ((P.get(n) || {})['状态日期'] || '9999')) continue; const o = place.get(n); if (!o || d >= o.d) place.set(n, { d, w }); }
+for (const c of cards) { const want = (place.get(c['姓名']) || { w: WH[0] }).w; if (c['仓库'] !== want) fail('仓库和最新评定不一致：' + c['姓名'] + '（看板 ' + c['仓库'] + '，应为 ' + want + '）'); }
 // ---- 独立重算二：有 WMS 记录的日子，看板上的作业量必须就是 WMS 的数 ----
 const W = new Map(daily.map((r) => [r['姓名'] + '|' + r['日期'], r]));
 for (const r of days) { const w = W.get(r['姓名'] + '|' + r['日期']); if (w) { for (const k of ['拣货包裹', '增值任务', '上架件数']) if (+r[k] !== +(w[k] || 0)) fail('作业量和 WMS 不一致：' + r['姓名'] + ' ' + r['日期']); } else if (r['来源'] !== '组长填写') fail('作业量没有来源：' + r['姓名'] + ' ' + r['日期']); }

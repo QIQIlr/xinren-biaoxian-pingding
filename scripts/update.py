@@ -13,13 +13,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, 'data')
 FEISHU = os.path.join(DATA, 'feishu')
 JST = datetime.timezone(datetime.timedelta(hours=9))
-EVAL_F = ['评定日期', '姓名', '组别', '综合评定', '组长评语', '效率指标', '班次', '工作时间段', '来源', '提交时间']
+EVAL_F = ['评定日期', '姓名', '仓库', '组别', '综合评定', '组长评语', '效率指标', '班次', '工作时间段', '来源', '提交时间']
 DAILY_F = ['姓名', '日期', '星期', '主要作业', '拣货包裹', '拣货任务', '增值包裹', '增值任务', '上架件数', '在岗时长', '区域']
 PEOPLE_F = ['姓名', '所在组', '排班星期', '上班', '下班', '排班时长', '工作时长', '说明', '派遣会社', '状态', '状态日期', '建议', '建议理由', '建议日期']
 DONE = ('已留用', '已优化')
 ADVICE = '建议优化'
 REASON_MAX = 200                     # 建议理由最多几个字，和网页上的输入框一致
 VERDICT = ('', '不达标', '继续观察', '表现良好')
+WAREHOUSE = ('瑞江仓库', '松户仓库')     # 评定里没有写仓库的，都是瑞江仓库（2026-12-28 以前只有瑞江）
 STATUS = os.path.join(ROOT, 'status.json')
 ORDER = os.path.join(DATA, 'order.json')
 KEY_EXPIRES = '2027-12-24'          # 飞书和看板用的 GitHub 密钥到期日，提前 30 天提醒
@@ -176,6 +177,9 @@ def decode(q):
         '提交时间': flat(p.get('at')),
         '长度': len(q),
     }
+    wh = flat(p.get('wh'))
+    if wh and wh != WAREHOUSE[0]:                        # 飞书只在不是瑞江仓库时才送这一项，以前的记录不受影响
+        rec['仓库'] = wh
     if not rec['姓名'] or not flat(p.get('date')):
         return rid, None
     who = rec['姓名'][:20] + ' ' + (rec['评定日期'][5:] or '')
@@ -183,6 +187,8 @@ def decode(q):
         raise Odd(who + '的日期认不出来：' + flat(p.get('date'))[:30])
     if rec['综合评定'] not in VERDICT:
         raise Odd(who + ' 的「综合评定」认不出来：' + rec['综合评定'][:20] + '（只认不达标、继续观察、表现良好）')
+    if wh and wh not in WAREHOUSE:
+        raise Odd(who + ' 的「仓库」认不出来：' + wh[:20] + '（只认瑞江仓库、松户仓库）')
     if any(len(str(v)) > 3000 for v in rec.values()) or len(rec['姓名']) > 40:
         raise Odd(who + ' 的内容过长')
     return rid, rec
@@ -680,7 +686,7 @@ def build(out=None):
     html = ('<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             '<meta name="robots" content="noindex, nofollow">\n<meta name="referrer" content="no-referrer">\n'
-            '<title>瑞江仓 新人表现评定</title>\n'
+            '<title>现场新人表现评定</title>\n'
             '<link rel="icon" href="data:,">\n'
             '<script id="d3">' + rd('d3.js') + '</script>\n'
             '</head>\n<body>\n<div id="dash-root">\n<script>\n' + shim + '\n</script>\n' + s +

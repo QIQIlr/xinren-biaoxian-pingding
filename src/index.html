@@ -2,7 +2,7 @@
 <meta name="dash-form" content="dashboard">
 <style>
 /* =====================================================================
-   瑞江仓 新人表现评定 · 样式表（一套规则，没有互相覆盖）
+   现场新人表现评定 · 样式表（一套规则，没有互相覆盖）
    原则：
    1. 有文字的盒子不设固定高度，只设最小高度，内容多了盒子自己长高，永远不会切字
    2. 字号固定，不随窗口高度缩放；只有日历这一列的宽度随窗口高度变化，用来尽量一屏放下
@@ -46,6 +46,16 @@
 .nv-steps code{font-family:inherit;padding:2px 6px;border-radius:var(--r-sm);background:var(--bg);border:1px solid var(--line)}
 .nv-steps .nv-act{margin:0 var(--s1);text-decoration:none;vertical-align:middle}
 
+/* ---------- 仓库：名单上面的切换，和姓名旁边的标识 ---------- */
+.nv{--wh-r:#2f5fc4;--wh-s:#8445bd}
+@media (prefers-color-scheme: dark){.nv{--wh-r:#8fb0f5;--wh-s:#c9a2ec}}
+.nv-whs{display:grid;grid-template-columns:auto 1fr 1fr;gap:2px;padding:3px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel)}
+.nv-whs button{all:unset;box-sizing:border-box;min-height:36px;padding:0 var(--s2);border-radius:7px;display:grid;place-items:center;font-size:var(--t-cap);line-height:1.4;white-space:nowrap;color:var(--muted);transition:background-color 150ms ease,color 150ms ease,transform 160ms var(--ease-out)}
+.nv-whs button[aria-pressed="true"]{background:var(--fg);color:var(--bg);font-weight:var(--cds-font-weight-medium)}
+.nv-whs button:active{transform:scale(0.97)}
+.w-r{color:var(--wh-r)}.w-s{color:var(--wh-s)}
+.nv-wh{display:inline-block;margin-left:10px;padding:2px 10px;border-radius:var(--r-sm);font-family:var(--font-anthropic-sans);font-size:var(--t-cap);line-height:1.6;font-weight:var(--cds-font-weight-medium);vertical-align:4px;white-space:nowrap;background:color-mix(in srgb,currentColor 11%,transparent)}
+
 /* ---------- 布局：左侧名单 + 右侧详情 ---------- */
 .nv-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:var(--s5);align-items:start}
 .nv-nav{position:sticky;top:var(--s2);display:flex;flex-direction:column;gap:var(--s2);max-height:calc(100dvh - 16px);overflow:auto;padding-right:var(--s1)}
@@ -60,7 +70,7 @@
 .nv-name-btn{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;align-items:center;gap:var(--s2);width:100%;min-height:40px;padding:var(--s2) var(--s3);border-radius:var(--r-md);font-size:var(--t-body);line-height:1.4;
   transition:background-color 150ms ease,transform 160ms var(--ease-out)}
 .nv-name-btn span{overflow-wrap:anywhere}
-.nv-name-btn small{flex:none;color:var(--muted);font-size:var(--t-cap)}
+.nv-name-btn small{flex:none;color:var(--muted);font-size:var(--t-cap);font-weight:400;white-space:nowrap}
 .nv-name-btn[aria-pressed="true"]{background:var(--panel);box-shadow:inset 3px 0 0 var(--fg);font-weight:var(--cds-font-weight-medium)}
 .nv-done{margin-top:var(--s4);padding-top:var(--s2);border-top:1px solid var(--line)}
 .nv-done+.nv-done{margin-top:0;border-top:none;padding-top:0}
@@ -71,6 +81,7 @@
 .nv-name-btn:active,.nv-done-btn:active,.nv-act:active{transform:scale(0.97)}
 @media (hover:hover) and (pointer:fine){
   .nv-name-btn:hover{background:var(--panel)}
+  .nv-whs button:not([aria-pressed="true"]):hover{background:var(--bg);color:var(--fg)}
   .nv-done-btn:hover{background:var(--panel);color:var(--fg)}
   .nv-act:hover{border-color:var(--muted);background:var(--bg)}
 }
@@ -210,7 +221,7 @@
 .nv-enter{animation:nv-enter 220ms var(--ease-out)}
 @media (prefers-reduced-motion: reduce){
   .nv *{transition-property:opacity,background-color,color,border-color!important}
-  .nv-name-btn:active,.nv-done-btn:active,.nv-act:active{transform:none}
+  .nv-name-btn:active,.nv-done-btn:active,.nv-act:active,.nv-whs button:active{transform:none}
   @keyframes nv-enter{from{opacity:0}}
   .nv details>summary::before{transition:none}
 }
@@ -245,12 +256,13 @@
 
 <div class="nv">
   <header id="hdr" class="nv-hdr">
-    <h1 class="nv-title">瑞江仓 新人表现评定</h1>
+    <h1 class="nv-title">现场新人表现评定</h1>
     <div class="nv-tools" id="nv-tools"></div>
   </header>
 
   <div class="nv-layout">
     <nav class="nv-nav" id="nav" aria-label="新人名单">
+      <div class="nv-whs" role="group" aria-label="按仓库查看" data-draw="wh" data-source="cards"></div>
       <select class="dash-select" data-draw="mon" aria-label="选择月份" data-source="cards"></select>
       <select class="dash-select" data-draw="grp" aria-label="按组筛选" data-source="cards"></select>
       <select class="dash-select" data-draw="co" aria-label="按派遣会社筛选" data-source="cards"></select>
@@ -266,6 +278,7 @@
     <table class="nv-rules-tbl">
       <tbody>
         <tr><th>数据来源</th><td>组长评定：新人表现评定问卷的「评定结果」表<br>作业量：WMS 看板「绩效」个人查询（每天的件数、单数、作业时长、组别）<br>出勤：考勤表的上下班打卡和实工时</td></tr>
+        <tr><th>仓库</th><td>分瑞江仓库和松户仓库，以这个人最新一次评定里选的仓库为准；2026 年 12 月 28 日以前的评定都是瑞江仓库。两个仓库的统计口径和试岗标准相同</td></tr>
         <tr><th>统计期间</th><td data-draw="period" data-source="days att evals"></td></tr>
         <tr><th>组长评语</th><td>问卷里的评定和单独补录的评语都按日期列出，默认显示最新一条；综合评定标签和左边名单的分类，一律以日期最新的一次「综合评定」为准，不管以前评的是什么（「建议优化」「已留用」「已优化」除外）。每条右边的「更新于」是组长提交问卷的时间（日本时间），之后在飞书里改内容，这个时间不会变；12 月 17 日以前补录的没有留下时间</td></tr>
         <tr><th>去留判断</th><td>以组长的综合评定为准；完成率和出勤只作参考</td></tr>
@@ -314,6 +327,11 @@ window.NV = {
   part: (d) => String((window.NV_STATUS || {})['WMS截至'] || '').slice(0, 10) === String(d),
   live: (d, end) => { const t = String((window.NV_STATUS || {})['WMS截至'] || '').slice(11); return NV.part(d) && t < end ? t : ''; },
   grp: (g) => { const t = String(g == null ? '' : g).trim(); return !t ? '' : t.includes('增值') ? '增值' : /拣货|上架/.test(t) ? '拣货' : t.replace(/组$/, ''); },
+  // 仓库：评定里没有写的都是瑞江仓库。每个仓库有哪些组，和飞书「仓库和组别（勿删）」表一致
+  whs: ['瑞江仓库', '松户仓库'],
+  whOf: (e) => { const w = String((e && e['仓库']) || '').trim(); return NV.whs.includes(w) ? w : NV.whs[0]; },
+  whGrp: { 瑞江仓库: ['签收组', '拍照组', '拣货上架组', '增值D', '增值E', '发货组'], 松户仓库: ['签收组', '拍照组', '拣货上架组', '发货组', '增值A', '增值C', '增值F', '海外仓'] },
+  whCls: (w) => (w === '松户仓库' ? 'w-s' : 'w-r'),
   // 去向：点了之后移到单独的分组，之后的评定和数据不再更新
   done: ['已留用', '已优化'],
   md: (d) => +String(d).slice(5, 7) + '/' + +String(d).slice(8),
@@ -472,17 +490,25 @@ dash.calc('qa', {
     const lastE = new Map();
     evals.forEach((e) => { const d = String(e['评定日期']); if (nm(e['来源']) !== '补录' && okDate(d) && d >= from && d < T && d <= wEnd && d <= (cutM.get(nm(e['姓名'])) || '9999')) lastE.set(nm(e['姓名']) + '|' + d, e); });
     const ok1 = new Set((checked || []).map((r) => nm(r['姓名']) + '|' + r['日期']));   // 已人工核实的，不再提醒
-    const diff = [], miss = [];
+    const diff = [], miss = [], missS = [];
+    // 松户的人在 WMS 里一个都查不到时，说明 WMS 看板没有松户的数据，不逐个提醒
+    const whN = new Map(cards.filter((c) => c['最新月']).map((c) => [c['姓名'], c['仓库']])), noS = ![...whN].some(([n, w]) => w === '松户仓库' && inW.has(n));
     for (const [k, e] of lastE) {
       if (ok1.has(k) || NV.part(e['评定日期'])) continue;
       const g = NV.grp(e['组别']), n = NV.num(e['效率指标']);
       if (!['增值', '拣货'].includes(g) || n == null || n < 5) continue;
       const w0 = D2.get(k), w = w0 ? +(g === '增值' ? w0['增值任务'] : w0['拣货包裹']) || 0 : null;
       const who = nm(e['姓名']) + ' ' + NV.md(e['评定日期']);
-      if (w == null || w === 0) miss.push(who + '（填 ' + n + '）');
+      if (w == null || w === 0) (noS && NV.whOf(e) === '松户仓库' ? missS : miss).push(who + '（填 ' + n + '）');
       else if (Math.abs(w - n) > Math.max(1, n * 0.05)) diff.push(who + '（组长填 ' + n + '，WMS ' + w + '）');
     }
     if (diff.length) push('提示', '组长填的数和 WMS 对不上，系统有记录的以 WMS 为准：' + diff.join('、'));
+    if (missS.length) push('提示', '松户仓库的人在 WMS 里都查不到，作业量按组长填的效率指标算');
+    // 仓库和组别对不上（比如松户仓库填了增值D）；同一个名字两个仓库都有
+    const wrong = evals.filter((e) => nm(e['来源']) !== '补录' && nm(e['组别']) && String(e['评定日期']) >= from && !NV.whGrp[NV.whOf(e)].includes(nm(e['组别']))).map((e) => nm(e['姓名']) + ' ' + NV.md(e['评定日期']) + '（' + NV.whOf(e) + ' ' + nm(e['组别']) + '）');
+    if (wrong.length) push('提示', '仓库和组别对不上，请在「② 评定结果」里改好：' + wrong.join('、'), true);
+    const both = [...new Set(evals.map((e) => nm(e['姓名'])))].filter((n) => new Set(evals.filter((e) => nm(e['姓名']) === n).map(NV.whOf)).size > 1);
+    if (both.length) push('提示', '两个仓库都有评定，当作同一个人，按最新一次的仓库显示（如果是同名的两个人，请在飞书里把其中一个的名字加上备注）：' + both.join('、'));
     if (miss.length) push('提示', '有评定，但 WMS 查不到作业（可能是名字写错、用了别人的账号，或做系统外的活），看板先按组长填的算：' + miss.join('、'), true);
     // 名字很像：同姓、字数相同、只差一个字（三个字以上才查，两个字的名字太容易误报）
     const nmL = roster.map((p) => p['姓名']), like = [];
@@ -594,7 +620,8 @@ dash.calc('cards', {
         月份: mo,
         截止: mEnd,
         最新月: MON === END.slice(0, 7),
-        当前组: (runs.length ? runs[runs.length - 1].g : p['所在组'] || '未知') + '组',
+        仓库: NV.whOf(myEv[myEv.length - 1]),
+        当前组: ((g) => (g === '海外仓' ? g : g + '组'))(runs.length ? runs[runs.length - 1].g : p['所在组'] || '未知'),
         班型: ah >= 12 ? '下午班' : bh <= 14 ? '上午班' : '全天班',
         时段: sl.a + '–' + sl.b,
         派遣会社: co || '未知',
@@ -646,12 +673,14 @@ dash.calc('cards', {
   const months = () => { const s = dash.data('cards'); return s.status === 'ok' ? [...new Set(s.data.map((r) => r['月键']))].sort() : []; };
   const curMonth = () => { const m = months(), p = dash.params().mon; return m.includes(p) ? p : m[m.length - 1]; };
   const monthRows = () => { const s = dash.data('cards'), m = curMonth(); return s.status === 'ok' ? s.data.filter((r) => r['月键'] === m) : []; };
+  const curWh = () => (NV.whs.includes(dash.params().wh) ? dash.params().wh : '');
+  const whRows = () => { const w = curWh(); return monthRows().filter((r) => !w || r['仓库'] === w); };
   const visible = () => {
     const s = dash.data('cards');
     if (s.status !== 'ok') return [];
     const grp = dash.params().grp;
     const co = dash.params().co;
-    return sortCards(monthRows()).filter((r) => (!grp || r['当前组'] === grp) && (!co || r['派遣会社'] === co));
+    return sortCards(whRows()).filter((r) => (!grp || r['当前组'] === grp) && (!co || r['派遣会社'] === co));
   };
   const selected = () => { const v = visible(); const who = dash.params().who; return v.find((r) => r['姓名'] === who) || v.find((r) => !r['去向']) || v[0] || null; };
 
@@ -683,6 +712,15 @@ dash.calc('cards', {
     const all = [d.data.map((r) => r['日期']), a.data.map((r) => r['日期']), e.data.map((r) => r['评定日期'])].flat().map(String).filter(ok).sort();
     td.textContent = (all.length ? all[0].slice(0, 4) + ' 年 ' + fmt(all[0]) + ' – ' + fmt(all[all.length - 1]) : '暂无数据') + '。WMS 作业记录到 ' + fmt(last(d.data.filter((r) => r['来源'] !== '组长填写').map((r) => r['日期']))) + '，考勤表到 ' + fmt(last(a.data.map((r) => r['日期']))) + '，组长评定到 ' + fmt(last(e.data.map((r) => r['评定日期']))) + '（随数据更新自动变化）';
   });
+  // 仓库切换：换仓库时，原来选的组别和会社在另一个仓库不一定有，一起清掉
+  dash.draw('wh', (box) => {
+    const cur = curWh();
+    box.replaceChildren(...[['全部', ''], ...NV.whs.map((w) => [w, w])].map(([t, v]) => {
+      const b = tx('button', t); b.type = 'button'; b.setAttribute('aria-pressed', v === cur ? 'true' : 'false');
+      b.addEventListener('click', () => { if (v !== cur) dash.setParams({ wh: v || null, grp: null, co: null, who: null }); });
+      return b;
+    }));
+  });
   dash.draw('mon', (sel) => {
     const m = months(), cur = curMonth();
     sel.replaceChildren(...(m.length ? m.slice().reverse().map((k) => new Option(+k.slice(0, 4) + ' 年 ' + +k.slice(5) + ' 月', k)) : [new Option('月份', '')]));
@@ -690,7 +728,7 @@ dash.calc('cards', {
     sel.onchange = () => dash.setParams({ mon: sel.value === m[m.length - 1] ? null : sel.value, who: null });
   });
   dash.draw('grp', (sel) => {
-    const gs = [...new Set(monthRows().map((r) => r['当前组']))].sort();
+    const gs = [...new Set(whRows().map((r) => r['当前组']))].sort();
     sel.replaceChildren(new Option('组别', ''), ...gs.map((g) => new Option(g, g)));
     sel.value = gs.includes(dash.params().grp) ? dash.params().grp : '';
     sel.onchange = () => dash.setParams({ grp: sel.value || null });
@@ -698,7 +736,7 @@ dash.calc('cards', {
 
   dash.draw('co', (sel) => {
     const s = dash.data('cards');
-    const cos = s.status === 'ok' ? [...new Set(monthRows().map((r) => r['派遣会社']))].sort() : [];
+    const cos = s.status === 'ok' ? [...new Set(whRows().map((r) => r['派遣会社']))].sort() : [];
     sel.replaceChildren(new Option('派遣会社', ''), ...cos.map((c) => new Option(c, c)));
     sel.value = cos.includes(dash.params().co) ? dash.params().co : '';
     sel.onchange = () => dash.setParams({ co: sel.value || null });
@@ -711,7 +749,10 @@ dash.calc('cards', {
     const nameBtn = (r) => {
       const b = tx('button', null, 'nv-name-btn'); b.type = 'button';
       b.setAttribute('aria-pressed', cur && cur['姓名'] === r['姓名'] ? 'true' : 'false');
-      b.append(tx('span', r['姓名']), tx('small', r['当前组'].replace('组', '')));
+      const s = tx('small');
+      if (!curWh()) s.append(tx('span', r['仓库'].slice(0, 2), NV.whCls(r['仓库'])), document.createTextNode(' '));     // 看全部时，标出是哪个仓库的人
+      s.append(document.createTextNode(r['当前组'].replace('组', '')));
+      b.append(tx('span', r['姓名']), s);
       b.addEventListener('click', () => dash.setParams({ who: r['姓名'] }));
       return b;
     };
@@ -836,7 +877,7 @@ dash.calc('cards', {
     el.replaceChildren();
     if (s.status !== 'ok' || dd.status !== 'ok') { el.append(tx('p', s.status === 'error' || dd.status === 'error' ? '数据读取失败' : '—', 'nv-sub')); return; }
     const r = selected();
-    if (!r) { el.append(tx('p', '这个月份、组别和派遣会社下没有符合条件的人。', 'nv-sub')); return; }
+    if (!r) { el.append(tx('p', curWh() && !whRows().length ? curWh() + +curMonth().slice(5) + ' 月还没有新人评定。' : '这个月份、组别和派遣会社下没有符合条件的人。', 'nv-sub')); return; }
     const stt = r['去向'] || statusOf(r), cls = r['去向'] === '已优化' ? 'none' : r['去向'] === '已留用' ? 'ok' : NV.cls[stt];
     const card = tx('article', null, 'nv-card nv-detail s-' + cls);
     card.id = 'person';
@@ -850,7 +891,8 @@ dash.calc('cards', {
     coEl.append(document.createTextNode('派遣会社：'));
     const coV = tx('b', r['派遣会社']); coV.dataset.source = 'cards'; coV.dataset.field = '派遣会社'; coV.dataset.where = '姓名=' + encodeURIComponent(r['姓名']);
     coEl.append(r['派遣会社'] === '未知' && window.NV_HOST && NV_HOST.canEdit() && NV_HOST.company ? NV_HOST.company(r['姓名']) : coV);
-    left.append(tx('h2', r['姓名'], 'nv-name'), tx('div', r['当前组'] + ' · ' + r['班型'] + ' ' + r['时段'], 'nv-meta'), coEl);
+    const nameEl = tx('h2', r['姓名'], 'nv-name'); nameEl.append(tx('span', r['仓库'], 'nv-wh ' + NV.whCls(r['仓库'])));
+    left.append(nameEl, tx('div', r['当前组'] + ' · ' + r['班型'] + ' ' + r['时段'], 'nv-meta'), coEl);
     const extraMeta = [r['调岗'] && '调岗：' + r['调岗'], r['支援'] && '支援：' + r['支援'], r['说明'] && '说明：' + r['说明']].filter(Boolean);
     if (extraMeta.length) left.append(tx('div', extraMeta.join('　'), 'nv-meta nv-meta-sm'));
     const badge = tx('span', null, 'nv-badge c-' + cls);
@@ -900,7 +942,8 @@ dash.calc('cards', {
       const lab = tx('b', null, st ? 'c-' + (NV.cls[st] || 'none') : '');
       if (st) lab.append(icon(st)); lab.append(document.createTextNode(st || '组长评语'));
       who.append(lab);
-      [NV.md(e['评定日期']), e['组别']].filter(Boolean).forEach((t) => who.append(tx('span', t, 'sep')));
+      // 换过仓库的人，以前在另一个仓库的评定写明仓库
+      [NV.md(e['评定日期']), (NV.whOf(e) !== r['仓库'] ? NV.whOf(e) + ' ' : '') + (e['组别'] || '')].filter(Boolean).forEach((t) => who.append(tx('span', t, 'sep')));
       who.append(metric(e));
       const at = sentAt(e), upd = tx(at ? 'time' : 'span', at ? '更新于 ' + at.text : '更新时间没有记录', 'upd');
       if (at) upd.dateTime = at.iso;
