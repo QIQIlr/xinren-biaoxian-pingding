@@ -877,7 +877,7 @@ dash.calc('cards', {
     el.replaceChildren();
     if (s.status !== 'ok' || dd.status !== 'ok') { el.append(tx('p', s.status === 'error' || dd.status === 'error' ? '数据读取失败' : '—', 'nv-sub')); return; }
     const r = selected();
-    if (!r) { el.append(tx('p', curWh() && !whRows().length ? curWh() + +curMonth().slice(5) + ' 月还没有新人评定。' : '这个月份、组别和派遣会社下没有符合条件的人。', 'nv-sub')); return; }
+    if (!r) { el.append(tx('p', curWh() && !whRows().length ? curWh() + ' ' + +curMonth().slice(5) + ' 月还没有新人评定。' : '这个月份、组别和派遣会社下没有符合条件的人。', 'nv-sub')); return; }
     const stt = r['去向'] || statusOf(r), cls = r['去向'] === '已优化' ? 'none' : r['去向'] === '已留用' ? 'ok' : NV.cls[stt];
     const card = tx('article', null, 'nv-card nv-detail s-' + cls);
     card.id = 'person';
